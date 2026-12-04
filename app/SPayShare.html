@@ -176,8 +176,8 @@ body{margin:0}
    Each account has its own saved database (localStorage "cyberledger:db:<user id>")
    that every screen reads and writes. Nothing leaves the phone. */
 (function () {
-  var VERSION = 21;
-  var APP_VERSION = '1.7.0', APP_BUILD = '20';
+  var VERSION = 22;
+  var APP_VERSION = '1.8.0', APP_BUILD = '21';
   var USERS_KEY = 'cyberledger:users', SESSION_KEY = 'cyberledger:session', LEGACY_KEY = 'cyberledger:db';
 
   /* ---------- SHA-256 (for PINs; WebView file pages have no crypto.subtle) ---------- */
@@ -453,6 +453,8 @@ body{margin:0}
       accounts: [],
       coins: { items: [] },
       qrs: [],
+      loans: [],
+      friendLinks: {},
       ui: { qrHidden: false, qrPos: null, dismissed: {} },
       bnpl: [],
       bnplBill: {},
@@ -653,6 +655,7 @@ body{margin:0}
   function changed() {
     persist();
     if (typeof Cloud !== 'undefined' && Cloud) Cloud.schedule();
+    if (typeof Pals !== 'undefined' && Pals) Pals.schedule();
     for (var i = 0; i < listeners.length; i++) { try { listeners[i](); } catch (e) { console.error(e); } }
   }
   function update(fn) { if (db.backup) db.backup.changedAt = new Date().toISOString(); fn(db); runAutoPay(); runKwspCredit(); changed(); }
@@ -2370,6 +2373,7 @@ body{margin:0}
     ['KWSP', 'Kwsp', 'M4 20V10M10 20V4M16 20v-7M22 20H2'],
     ['Family', 'Family', 'M9 11.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2 20c0-3.5 3-6 7-6s7 2.5 7 6'],
     ["Parents' House", 'Parents', 'M3 11l9-8 9 8v10H3z'],
+    ['Friends Hub', 'FriendsHub', 'M16 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2 20c0-3 2.7-5 6-5s6 2 6 5'],
     ['Family Hub', 'FamilyHub', 'M17 20v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2M10 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0M21 20v-2a4 4 0 0 0-3-3.9'],
     ['Profile', 'Main', 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4.4 3.6-7 8-7s8 2.6 8 7']
   ];
@@ -2399,6 +2403,7 @@ body{margin:0}
       { label: 'Add a bill', hint: 'Action', fn: function () { Flow.addBill('phone'); } },
       { label: 'Add an expense from coins', hint: 'Action', fn: function () { Flow.addExpense(); } },
       { label: 'Transfer coins to bank or e-wallet', hint: 'Action', fn: function () { Flow.coinsTransfer(); } },
+      { label: 'New loan with a friend', hint: 'Action', fn: function () { Flow.addLoan(); } },
       { label: 'Commission and advance', hint: 'Action', fn: function () { Flow.monthPay(); } },
       { label: 'Share my business card', hint: 'Action', fn: function () { Flow.shareCard(); } },
       { label: 'Settings and backup', hint: 'Action', fn: function () { Flow.settings(); } },
@@ -3048,6 +3053,7 @@ body{margin:0}
     H.ymLabel = ymLabel;
     function payStatus(p) { return p.status === 'confirmed' ? 'Confirmed' + (p.byName ? ' by ' + p.byName : '') : p.status === 'rejected' ? 'Not received' : 'Waiting for confirmation'; }
     H.payStatus = payStatus;
+    H.pickReceipt = function (cb) { pickReceipt(cb); };
     function pickReceipt(cb) {
       var inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; inp.style.display = 'none'; document.body.appendChild(inp);
       inp.onchange = function () {
@@ -3233,6 +3239,223 @@ body{margin:0}
       } }
     ]);
   };
+
+  /* ---------- Friends: loans, and the online Friends Hub ----------
+     Loans between you and a friend live in db.loans. A friend in your ledger is anyone named in a PayLater
+     plan, the Safe House or a loan. Linking a friend online (invite code) shares only what concerns them. */
+  function fkey(name) { return String(name || '').trim().toLowerCase(); }
+  function loanLeft(l) { var p = 0; (l.pays || []).forEach(function (x) { p += x.amt; }); return r2(Math.max(0, l.amt - p)); }
+  function friendsList() {
+    var map = {};
+    function get(name) { var k = fkey(name); if (!k) return null; if (!map[k]) map[k] = { key: k, name: String(name).trim(), plans: [], loans: [], house: null }; return map[k]; }
+    db.plans.forEach(function (p) { var f = get(p.who); if (f) f.plans.push(p); });
+    var hm = houseMonth(), hp = db.house.paid[hm] || {};
+    db.house.people.forEach(function (pp) {
+      if (pp.me) return; var f = get(pp.name); if (!f) return;
+      var items = db.house.items.map(function (it) { var a = it.shares[pp.id] || 0; return { id: it.id, name: it.name, amt: r2(a), paid: !!(hp[it.id] && hp[it.id][pp.id]) }; }).filter(function (x) { return x.amt > 0; });
+      var left = 0; items.forEach(function (x) { if (!x.paid) left += x.amt; });
+      f.house = { pid: pp.id, month: hm, items: items, left: r2(left) };
+    });
+    (db.loans || []).forEach(function (l) { var f = get(l.who); if (f) f.loans.push(l); });
+    return Object.keys(map).map(function (k) {
+      var f = map[k], planLeft = 0, owesMe = 0, iOwe = 0;
+      f.plans.forEach(function (p) { planLeft += planState(p).left; });
+      f.loans.forEach(function (l) { if (l.dir === 'lent') owesMe += loanLeft(l); else iOwe += loanLeft(l); });
+      f.planLeft = r2(planLeft); f.loanOwesMe = r2(owesMe); f.loanIOwe = r2(iOwe);
+      f.owesMe = r2(planLeft + (f.house ? f.house.left : 0) + owesMe);
+      f.link = (db.friendLinks || {})[k] || null;
+      return f;
+    }).sort(function (a, b) { return b.owesMe - a.owesMe || a.name.localeCompare(b.name); });
+  }
+  /* What a linked friend sees: only their own plans, house share and loans. */
+  function friendSnap(f) {
+    var col = {}; collections().forEach(function (c) { col[c.plan.id] = c; });
+    return {
+      owner: db.profile.name || '', updated: new Date().toISOString(),
+      plans: f.plans.map(function (p) {
+        var b = byId(db.bnpl, p.plat), c = col[p.id];
+        return { id: p.id, item: p.item, plat: b ? b.name : p.plat, due: c && c.dueDay ? dayLabel(c.dueDay) : '', inst: p.amts.map(function (a, i) { return { n: i + 1, amt: a, status: p.fr[i + 1] || 'pending' }; }) };
+      }),
+      house: f.house ? { month: f.house.month, items: f.house.items, left: f.house.left } : null,
+      loans: f.loans.map(function (l) { return { id: l.id, dir: l.dir, amt: l.amt, left: loanLeft(l), date: l.date, note: l.note || '' }; }),
+      owes: f.owesMe, owed: f.loanIOwe
+    };
+  }
+  Flow.addLoan = function (who) {
+    var names = friendsList().map(function (f) { return f.name; });
+    form({ title: 'NEW LOAN', sub: 'Money you lent a friend, or borrowed from one. It shows in the Friends Hub, and a linked friend sees it too.', fields: [
+      { key: 'who', label: 'Friend', value: who || '', required: true, hint: names.length ? 'In your ledger: ' + names.join(', ') : '' },
+      { key: 'dir', label: 'Direction', type: 'select', value: 'lent', options: [{ value: 'lent', label: 'I lent them money (they owe me)' }, { value: 'borrowed', label: 'I borrowed from them (I owe them)' }] },
+      { key: 'amt', label: 'Amount', type: 'money', required: true },
+      { key: 'acc', label: 'Account', type: 'select', value: defAcc(db.salary.account), options: [{ value: '', label: 'Do not change any balance' }].concat(accountOptions(true)), hint: 'Lent: taken from this account. Borrowed: added to it.' },
+      { key: 'date', label: 'Date', type: 'date', value: todayIso() },
+      { key: 'note', label: 'Note (optional)', placeholder: 'e.g. for car repair' }
+    ], submit: 'Save', onSubmit: function (v) {
+      if (!(v.amt > 0)) return 'Enter the amount';
+      update(function (d) {
+        d.loans = d.loans || [];
+        d.loans.push({ id: uid('loan'), who: String(v.who).trim(), dir: v.dir, amt: r2(v.amt), date: v.date || todayIso(), note: v.note || '', acc: v.acc || '', pays: [] });
+        if (v.acc) moveMoney(v.acc, v.dir === 'lent' ? -v.amt : v.amt);
+        log((v.dir === 'lent' ? 'Lent ' : 'Borrowed from ') + v.who, v.dir === 'lent' ? -v.amt : v.amt);
+      });
+      toast('Loan saved');
+    } });
+  };
+  A.loanPay = function (id, amt, acc, note) {
+    var l = byId(db.loans || [], id); if (!l) return;
+    l.pays = l.pays || []; l.pays.push({ id: uid('lp'), date: todayIso(), amt: r2(amt), acc: acc || '', note: note || '' });
+    if (acc) moveMoney(acc, l.dir === 'lent' ? amt : -amt);
+    log((l.dir === 'lent' ? l.who + ' repaid loan ' : 'Repaid ' + l.who + ' loan '), l.dir === 'lent' ? amt : -amt);
+  };
+  Flow.loan = function (id) {
+    var l = byId(db.loans || [], id); if (!l) return;
+    var left = loanLeft(l);
+    actions((l.dir === 'lent' ? 'LENT TO ' : 'BORROWED FROM ') + l.who.toUpperCase(), fmt(l.amt) + ' on ' + l.date + (l.note ? ' · ' + l.note : '') + ' · ' + (left > 0 ? fmt(left) + ' left' : 'settled'), [
+      left > 0 ? { label: l.dir === 'lent' ? 'Record repayment from ' + l.who : 'Record my repayment to ' + l.who, fn: function () {
+        form({ title: 'REPAYMENT', fields: [
+          { key: 'amt', label: 'Amount', type: 'money', value: left, required: true },
+          { key: 'acc', label: l.dir === 'lent' ? 'Received into' : 'Paid from', type: 'select', value: defAcc(db.salary.account), options: [{ value: '', label: 'Do not change any balance' }].concat(accountOptions(true)) }
+        ], submit: 'Save', onSubmit: function (v) { if (!(v.amt > 0)) return 'Enter the amount'; if (v.amt > left + 0.004) return 'Only ' + fmt(left) + ' is left'; update(function () { A.loanPay(id, v.amt, v.acc); }); toast('Repayment saved'); } });
+      } } : null,
+      (l.pays || []).length ? { label: 'Repayments: ' + l.pays.map(function (x) { return fmt(x.amt) + ' on ' + x.date; }).join(', '), fn: function () {} } : null,
+      { label: 'Delete this loan', danger: true, fn: function () { confirm('Delete this loan?', 'Balances already moved are not changed back.', 'Delete', function () { update(function (d) { d.loans = d.loans.filter(function (x) { return x.id !== id; }); }); }); } }
+    ]);
+  };
+
+  /* Online Friends Hub: links/<id> holds the owner, the friend's sign-in once linked, an invite code and a
+     snapshot of what that friend owes. links/<id>/claims are "I've paid" from the friend, confirmed by you. */
+  var Pals = (function () {
+    var C = null, unsubs = [], pushT = null, lastSnap = {};
+    var st = { phase: 'idle', user: null, mine: [], claims: {}, theirs: [], theirClaims: {}, error: '' };
+    function ping() { for (var i = 0; i < listeners.length; i++) { try { listeners[i](); } catch (e) { console.error(e); } } }
+    function set(p) { for (var k in p) st[k] = p[k]; ping(); }
+    function err(e) { var m = String(e && (e.code || e.message) || e); toast(/permission/.test(m) ? 'Not allowed. The online rules may need updating.' : m); }
+    function code() { var a = new Uint32Array(6), abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', s = ''; crypto.getRandomValues(a); for (var i = 0; i < 6; i++) s += abc[a[i] % abc.length]; return s; }
+    function stop() { unsubs.forEach(function (u) { try { u(); } catch (e) { /* */ } }); unsubs = []; }
+    function linksLocal() { db.friendLinks = db.friendLinks || {}; return db.friendLinks; }
+    function watch(u) {
+      stop();
+      unsubs.push(C.watchCol('links', { where: [['owner', '==', u.uid]] }, function (l) {
+        set({ mine: l });
+        l.forEach(function (x) {
+          if (st.claims[x.id] !== undefined) return; st.claims[x.id] = [];
+          unsubs.push(C.watchCol('links/' + x.id + '/claims', { orderBy: ['at', 'desc'], limit: 100 }, function (cl) { st.claims[x.id] = cl; ping(); }, function () {}));
+        });
+      }, function () {}));
+      unsubs.push(C.watchCol('links', { where: [['friend', '==', u.uid]] }, function (l) {
+        set({ theirs: l });
+        l.forEach(function (x) {
+          if (st.theirClaims[x.id] !== undefined) return; st.theirClaims[x.id] = [];
+          unsubs.push(C.watchCol('links/' + x.id + '/claims', { orderBy: ['at', 'desc'], limit: 100 }, function (cl) { st.theirClaims[x.id] = cl; ping(); }, function () {}));
+        });
+      }, function () {}));
+    }
+    var P = {
+      state: st,
+      start: function (interactive) {
+        if (!Hub.configured()) return set({ phase: 'off' });
+        if (st.phase === 'ready' && !interactive) return;
+        set({ phase: 'loading' });
+        Hub.cloudUser(!!interactive).then(function (u) { C = null; return Hub.ensure().then(function (c) { C = c; set({ user: u, phase: 'ready' }); watch(u); P.pushAll(); }); })
+          .catch(function () { set({ phase: 'signin' }); });
+      },
+      signIn: function () { P.start(true); },
+      linkOf: function (f) { return f.link ? st.mine.filter(function (x) { return x.id === f.link.lid; })[0] || null : null; },
+      invite: function (f) {
+        if (st.phase !== 'ready') return toast('Sign in first');
+        var existing = P.linkOf(f), u = st.user, name = f.name;
+        var showCode = function (c) {
+          var text = 'Hi ' + name + ', link with my Cyber Ledger to see what is between us (PayLater, house share, loans) and tell me when you pay. Open Cyber Ledger → Friends Hub → "Link with a friend" and enter code ' + c + '. Get the app at https://aymanjem.github.io/cyber-ledger-site/';
+          actions('INVITE CODE · ' + c, 'Give this code to ' + name + '. They sign in with Google in Cyber Ledger and enter it. The code works once.', [
+            { label: 'Share the invite', fn: function () { share(text, (db.friendPhones || {})[name] || ''); } },
+            { label: 'Copy the code', fn: function () { copy(c); toast('Code copied'); } }
+          ]);
+        };
+        if (existing && existing.friend) return toast(name + ' is already linked (' + (existing.friendEmail || 'online') + ')');
+        var c = code();
+        var done = function (lid) { update(function () { linksLocal()[f.key] = { lid: lid, code: c }; }); showCode(c); P.push(f.key); };
+        if (existing) {
+          var old = existing.code;
+          C.update('links/' + existing.id, { code: c }).then(function () { return C.set('fcodes/' + c, { lid: existing.id }); }).then(function () { return C.del('fcodes/' + old).catch(function () {}); }).then(function () { done(existing.id); }).catch(err);
+          return;
+        }
+        C.add('links', { owner: u.uid, ownerName: db.profile.name || u.name, ownerEmail: u.email, friendName: name, friend: null, friendEmail: '', code: c, created: new Date().toISOString(), snap: friendSnap(f) })
+          .then(function (lid) { return C.set('fcodes/' + c, { lid: lid }).then(function () { done(lid); }); }).catch(err);
+      },
+      unlink: function (f) {
+        var l = P.linkOf(f); if (!l) return;
+        confirm('Unlink ' + f.name + '?', 'They stop seeing your shared items. Your ledger stays as it is.', 'Unlink', function () {
+          C.del('fcodes/' + l.code).catch(function () {}).then(function () { return C.del('links/' + l.id); }).then(function () { update(function () { delete linksLocal()[f.key]; }); toast(f.name + ' unlinked'); }).catch(err);
+        });
+      },
+      /* Keep each linked friend's snapshot up to date (after any change, a few seconds later). */
+      pushAll: function () {
+        if (st.phase !== 'ready') return;
+        Object.keys(linksLocal()).forEach(function (k) { P.push(k); });
+      },
+      push: function (k) {
+        var lk = linksLocal()[k]; if (!lk || !C) return;
+        var f = friendsList().filter(function (x) { return x.key === k; })[0]; if (!f) return;
+        var snap = friendSnap(f), sig = JSON.stringify(snap, function (kk, v) { return kk === 'updated' ? undefined : v; });
+        if (lastSnap[k] === sig) return;
+        C.update('links/' + lk.lid, { snap: snap }).then(function () { lastSnap[k] = sig; }).catch(function () {});
+      },
+      schedule: function () { if (st.phase !== 'ready') return; clearTimeout(pushT); pushT = setTimeout(P.pushAll, 4000); },
+      pending: function () { var out = []; st.mine.forEach(function (l) { (st.claims[l.id] || []).forEach(function (c) { if (c.status === 'claimed') out.push({ link: l, claim: c }); }); }); return out; },
+      /* Owner: confirm a friend's "I've paid" and apply it to the ledger. */
+      confirm: function (l, c) {
+        var done = function () {
+          C.update('links/' + l.id + '/claims/' + c.id, { status: 'confirmed', by: st.user.uid, decidedAt: new Date().toISOString(), reason: '' }).then(function () { toast('Confirmed ' + fmt(c.amount) + ' from ' + l.friendName); P.schedule(); }).catch(err);
+        };
+        var apply = function (acc) {
+          update(function (d) {
+            if (c.kind === 'plan') A.setRepay(c.ref, c.n, 'paid', acc);
+            else if (c.kind === 'loan') A.loanPay(c.ref, c.amount, acc, 'via Friends Hub');
+            else if (c.kind === 'house') {
+              var pp = d.house.people.filter(function (x) { return fkey(x.name) === fkey(l.friendName); })[0];
+              if (pp) { d.house.paid[c.month] = d.house.paid[c.month] || {}; d.house.items.forEach(function (it) { if (it.shares[pp.id]) { d.house.paid[c.month][it.id] = d.house.paid[c.month][it.id] || {}; d.house.paid[c.month][it.id][pp.id] = true; } }); log(pp.name + ' paid Safe House share ' + c.month, c.amount); }
+            }
+          });
+          done();
+        };
+        if (c.kind === 'house') return apply('');
+        form({ title: 'CONFIRM · ' + l.friendName.toUpperCase(), sub: fmt(c.amount) + ' · ' + c.label + (c.note ? ' · ' + c.note : ''), fields: [{ key: 'acc', label: 'Received into', type: 'select', value: defAcc(db.salary.account), options: [{ value: '', label: 'Do not change any balance' }].concat(accountOptions(true)) }], submit: 'Confirm', onSubmit: function (v) { apply(v.acc); } });
+      },
+      reject: function (l, c) {
+        form({ title: 'NOT RECEIVED', sub: l.friendName + ' · ' + fmt(c.amount), fields: [{ key: 'reason', label: 'Tell them why', required: true, placeholder: 'e.g. Not in my account yet' }], submit: 'Send back', onSubmit: function (v) {
+          C.update('links/' + l.id + '/claims/' + c.id, { status: 'rejected', by: st.user.uid, decidedAt: new Date().toISOString(), reason: v.reason }).catch(err);
+        } });
+      },
+      /* Friend side: join with a code, and claim a payment. */
+      join: function () {
+        form({ title: 'LINK WITH A FRIEND', sub: 'Enter the 6-letter code your friend gave you. You will see what is between the two of you, and can tell them when you pay.', fields: [{ key: 'code', label: 'Invite code', required: true }], submit: 'Link', onSubmit: function (v) {
+          var c = String(v.code).toUpperCase().replace(/[^A-Z0-9]/g, ''); if (c.length !== 6) return 'The code has 6 letters and numbers';
+          C.get('fcodes/' + c).then(function (x) {
+            if (!x) { toast('No friend invite has that code'); return; }
+            return C.update('links/' + x.lid, { friend: st.user.uid, friendEmail: st.user.email || '', joinCode: c, joined: new Date().toISOString() }).then(function () { toast('Linked'); });
+          }).catch(function (e) { err(/permission/.test(String(e && (e.code || e.message))) ? 'That code was already used or changed. Ask for a new one.' : e); });
+        } });
+      },
+      claim: function (l, item) {
+        var receipt = '';
+        form({ title: "I'VE PAID", sub: item.label + ' · tell ' + l.ownerName + ' you paid. They confirm it.', fields: [
+          { key: 'amount', label: 'Amount', type: 'money', value: item.amt, required: true },
+          { key: 'note', label: 'Note (optional)', placeholder: 'e.g. bank transfer' },
+          { key: 'pic', label: 'Attach a receipt photo', type: 'checkbox', value: false }
+        ], submit: 'Send', onSubmit: function (v) {
+          if (!(v.amount > 0)) return 'Enter the amount';
+          var go = function () { C.add('links/' + l.id + '/claims', Object.assign({ uid: st.user.uid, amount: r2(v.amount), note: v.note || '', receipt: receipt, status: 'claimed', at: new Date().toISOString(), label: item.label }, item.ref)).then(function () { toast('Sent to ' + l.ownerName); }).catch(err); };
+          if (v.pic) Hub.pickReceipt(function (u) { receipt = u; go(); }); else go();
+        } });
+      },
+      leave: function (l) {
+        confirm('Unlink from ' + l.ownerName + '?', 'You stop seeing what is shared. You can link again with a new code.', 'Unlink', function () {
+          C.update('links/' + l.id, { friend: null, friendEmail: '', joinCode: '', joined: '' }).catch(err);
+        });
+      }
+    };
+    return P;
+  })();
   Flow.fingerprint = function () {
     var me = Auth.current(); if (!me) return;
     if (Auth.bioFor(me.id)) {
@@ -3398,7 +3621,7 @@ body{margin:0}
     billStatus: billStatus, isoDay: isoDay, payRec: payRec, commitments: commitments, planState: planState, friends: friends, collections: collections, friendsPartDue: friendsPartDue,
     epfDeduction: epfDeduction, tnbLinkText: tnbLinkText, latestText: latestText, UTIL: UTIL, dateLabel: dateLabel, fundsError: fundsError, fromName: fromName, nextYm: nextYm, slipTotals: slipTotals, kwspTotal: kwspTotal, kwspProject: kwspProject, ageOn: ageOn, parseDay: parseDay, staffStat: staffStat, statSummary: statSummary, calcPay: calcPay, monthExtra: monthExtra, salaryNet: salaryNet, masterPoints: masterPoints, totals: totals, xp: xp,
     themeAttr: themeAttr, themeText: themeText, theme: function () { return activeTheme(); }, logo: logo, pickImage: pickImage,
-    version: APP_VERSION, build: APP_BUILD, Cloud: Cloud, openPalette: function () { openPalette(); }, bioReady: bioReady, Hub: Hub, reminderHidden: reminderHidden, coinInfo: coinInfo, coinDay: coinDay, EXP_CATS: EXP_CATS, defAcc: defAcc, payAcc: payAcc, Auth: Auth, native: nativeCall, googleReady: googleReady, googleLoginReady: googleLoginReady, googleLogin: googleLogin, parseBackup: parseBackup, whenText: whenText, pickFile: pickFile, setupSteps: setupSteps, setupProgress: setupProgress, page: PAGE, ext: EXT,
+    version: APP_VERSION, build: APP_BUILD, Pals: Pals, friendsList: function () { return friendsList(); }, loanLeft: loanLeft, Cloud: Cloud, openPalette: function () { openPalette(); }, bioReady: bioReady, Hub: Hub, reminderHidden: reminderHidden, coinInfo: coinInfo, coinDay: coinDay, EXP_CATS: EXP_CATS, defAcc: defAcc, payAcc: payAcc, Auth: Auth, native: nativeCall, googleReady: googleReady, googleLoginReady: googleLoginReady, googleLogin: googleLogin, parseBackup: parseBackup, whenText: whenText, pickFile: pickFile, setupSteps: setupSteps, setupProgress: setupProgress, page: PAGE, ext: EXT,
     A: A, Flow: Flow, UI: { form: form, actions: actions, confirm: confirm, toast: toast, sheet: sheet }, share: share, wa: wa, copy: copy
   };
   window.Store = Store;
@@ -3431,6 +3654,12 @@ body{margin:0}
 <span style="font-family: 'Orbitron', sans-serif; font-weight: 700; font-size: 18px">Borrowed on my accounts</span>
 </div>
 </div>
+
+<a href="FriendsHub.html" style="display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-radius: 16px; border: 1px solid #B6FF3B; background: linear-gradient(160deg, rgba(182,255,59,0.10), #0E1626 70%); color: #E6F1FF; text-decoration: none">
+<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#B6FF3B" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M16 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2 20c0-3 2.7-5 6-5s6 2 6 5M14.5 15.2c.5-.1 1-.2 1.5-.2 3.3 0 6 2 6 5"/></svg>
+<span style="flex: 1; display: flex; flex-direction: column"><span style="font-family: 'Orbitron', sans-serif; font-size: 11px; letter-spacing: 2px; color: #B6FF3B">FRIENDS HUB · ONLINE</span><span style="color: #C3D2EA; font-size: 15px">Loans, PayLater and house shares with friends. Invite them to link.</span></span>
+<span style="font-family: 'Orbitron', sans-serif; font-size: 18px; color: #B6FF3B">→</span>
+</a>
 
 <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px">
 <div style="padding: 10px 12px; border-radius: 12px; border: 1px solid #1C2B45; background: #0E1626; display: flex; flex-direction: column; gap: 2px">
