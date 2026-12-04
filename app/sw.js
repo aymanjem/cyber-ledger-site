@@ -1,7 +1,7 @@
 // Cyber Ledger web app: keeps the app's own files on the device so it opens offline.
 // Your data is not here; it stays in this browser's storage. Online services (Google, Firebase) are never cached.
-var CACHE = 'cyberledger-1.9.1';
-var FILES = ["AssetDetail.html", "Assets.html", "Dashboard.html", "Desktop.html", "Family.html", "FamilyHub.html", "FriendsHub.html", "Kwsp.html", "Login.html", "Main.html", "Parents.html", "Payroll.html", "SPayShare.html", "SafeHouse.html", "Setup.html", "Spaceship.html", "Summary.html", "Tabung.html", "Vault.html", "clcrypto.js", "fb.js", "index.html", "icon-180.png", "icon-192.png", "icon-512.png", "manifest.webmanifest"];
+var CACHE = 'cyberledger-1.9.2';
+var FILES = ["AssetDetail.html", "Assets.html", "Dashboard.html", "Desktop.html", "Family.html", "FamilyHub.html", "FriendsHub.html", "Kwsp.html", "Login.html", "Main.html", "Parents.html", "Payroll.html", "SPayShare.html", "SafeHouse.html", "Setup.html", "Spaceship.html", "Summary.html", "Tabung.html", "Vault.html", "clcrypto.js", "fb.js", "index.html", "logo-airkelantan.png", "logo-coway.png", "logo-mae.png", "logo-maybank.png", "logo-ota.png", "logo-rytbank.png", "logo-setel.png", "logo-shopeepay.png", "logo-tnb.png", "logo-tngewallet.png", "icon-180.png", "icon-192.png", "icon-512.png", "manifest.webmanifest"];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(FILES); }).then(function () { return self.skipWaiting(); }));
 });
