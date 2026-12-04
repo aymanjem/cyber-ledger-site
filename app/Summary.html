@@ -177,7 +177,7 @@ body{margin:0}
    that every screen reads and writes. Nothing leaves the phone. */
 (function () {
   var VERSION = 21;
-  var APP_VERSION = '1.6.0', APP_BUILD = '19';
+  var APP_VERSION = '1.7.0', APP_BUILD = '20';
   var USERS_KEY = 'cyberledger:users', SESSION_KEY = 'cyberledger:session', LEGACY_KEY = 'cyberledger:db';
 
   /* ---------- SHA-256 (for PINs; WebView file pages have no crypto.subtle) ---------- */
@@ -269,6 +269,9 @@ body{margin:0}
     hasLegacy: function () { return !!lsGet(LEGACY_KEY); },
     validPin: validPin,
     /* Fingerprint sign-in: the phone keeps the PIN locked behind the fingerprint. bio = {iv, ct}. */
+    /* Encrypted cloud backup link: {uid, email, dk (data key), on, last}. Kept with the account on this device only. */
+    cloudFor: function (id) { var u = findUser(id || USER); return u && u.cloud ? u.cloud : null; },
+    setCloud: function (c, id) { var list = users(); list.forEach(function (u) { if (u.id === (id || USER)) u.cloud = c || null; }); saveUsers(list); },
     bioFor: function (id) { var u = findUser(id); return u && u.bio ? u.bio : null; },
     setBio: function (bio) { var list = users(); list.forEach(function (u) { if (u.id === USER) u.bio = bio || null; }); saveUsers(list); },
     clearBio: function (id) { var list = users(); list.forEach(function (u) { if (u.id === id) u.bio = null; }); saveUsers(list); nativeCall('bioRemove', 'cl_bio_' + id); },
@@ -291,7 +294,7 @@ body{margin:0}
       if (list.some(function (u) { return u.name.toLowerCase() === name.toLowerCase(); })) return 'There is already an account called ' + name + ' on this phone';
       var id = 'u' + randHex(6), salt = randHex(16);
       if (opts.google && opts.google.sub && list.some(function (u) { return u.google && u.google.sub === opts.google.sub; })) return 'This Google account is already linked to an account on this phone';
-      list.push({ id: id, name: name, salt: salt, hash: pinHash(salt, pin), created: new Date().toISOString(), google: opts.google || null });
+      list.push({ id: id, name: name, salt: salt, hash: pinHash(salt, pin), created: new Date().toISOString(), google: opts.google || null, cloud: opts.cloud || null });
       var legacy = takeLegacy ? lsGet(LEGACY_KEY) : null;
       var data = opts.data || null;
       if (legacy) { try { data = upgrade(JSON.parse(legacy)); } catch (e) { data = null; } }
@@ -334,6 +337,7 @@ body{margin:0}
       list.forEach(function (u) { if (u.id === USER) { u.salt = randHex(16); u.hash = pinHash(u.salt, newPin); } });
       saveUsers(list);
       if (Auth.bioFor(USER)) Auth.clearBio(USER);
+      var cl = Auth.cloudFor(USER); if (cl && cl.on) Hub.cloudUser(false).then(function () { return Cloud.rewrap(cl.uid, cl.dk, newPin, true); }).catch(function () { /* next time */ });
       return null;
     },
     byGoogle: function (sub) { var u = users().filter(function (x) { return x.google && x.google.sub === sub; })[0]; return u ? { id: u.id, name: u.name } : null; },
@@ -648,6 +652,7 @@ body{margin:0}
   var listeners = [];
   function changed() {
     persist();
+    if (typeof Cloud !== 'undefined' && Cloud) Cloud.schedule();
     for (var i = 0; i < listeners.length; i++) { try { listeners[i](); } catch (e) { console.error(e); } }
   }
   function update(fn) { if (db.backup) db.backup.changedAt = new Date().toISOString(); fn(db); runAutoPay(); runKwspCredit(); changed(); }
@@ -2728,8 +2733,8 @@ body{margin:0}
       var gl = { sub: g.sub, email: g.email };
       var err = Auth.linkGoogle(gl);
       if (err) { toast(err); return; }
-      update(function (d) { d.backup.google = gl; });
-      toast('Linked ' + g.email);
+      update(function (d) { d.backup.google = gl; d.backup.auto = true; });
+      toast('Linked ' + g.email + ' · daily Drive backup is on');
       if (then) then();
     });
   };
@@ -2752,6 +2757,7 @@ body{margin:0}
   };
   Flow.backup = function () {
     var B = db.backup || {}, g = B.google, list = [];
+    if (Hub.configured()) { var cc = Cloud.info(); list.push({ label: 'Encrypted cloud backup · ' + (cc && cc.on ? 'ON' : 'OFF'), sub: cc && cc.on ? cc.email + ' · last ' + whenText(cc.last) : 'Automatic, locked with your PIN, works on any device', fn: Flow.cloudMenu }); }
     if (googleReady()) {
       if (g) {
         list.push({ label: 'Back up to Google Drive now', sub: g.email + ' · last ' + whenText(B.lastDrive), fn: function () { Flow.driveBackup(false); } });
@@ -2865,6 +2871,17 @@ body{margin:0}
           C.signIn(g.idToken).then(afterUser).catch(function (e) { set({ phase: 'signin', error: msg(e) }); });
         });
       },
+      ensure: function () { return (C ? Promise.resolve(C) : loadSdk().then(function (c) { C = c; return C.init(FB_CONFIG); }).then(function () { return C; })); },
+      /* Signed in to Firebase with Google: quietly if already, else (interactive) the Android picker or a browser window. */
+      cloudUser: function (interactive) {
+        return H.ensure().then(function () {
+          if (C.user()) return C.user();
+          if (!interactive) throw new Error('not signed in');
+          if (NATIVE && typeof NATIVE.googleSignIn === 'function') return nativeCall('googleSignIn').then(function (g) { if (!g.ok) throw new Error(g.error); return C.signIn(g.idToken); });
+          return C.signInPopup();
+        });
+      },
+      signInToken: function (tok) { return H.ensure().then(function () { return C.signIn(tok); }); },
       /* Browser: Google sign-in through Firebase, shaped like the Android result ({ok, sub, email, name}). */
       webGoogle: function () {
         return (C ? Promise.resolve(C) : loadSdk().then(function (c) { C = c; return C.init(FB_CONFIG); }))
@@ -3055,6 +3072,167 @@ body{margin:0}
     return H;
   })();
 
+
+  /* ---------- Encrypted cloud backup ----------
+     Your whole account, gzipped and locked with AES-256-GCM, saved under vault/<your Google sign-in> in Firebase.
+     The data key is random; it is stored in the cloud only wrapped with a key made from your PIN, so the backup
+     can only be opened with your Google sign-in AND your PIN. It runs by itself shortly after you change something. */
+  var Cloud = (function () {
+    var PART = 600000, MIN_GAP = 5 * 60 * 1000, DELAY = 30 * 1000, timer = null, busy = false;
+    function loadScript(src, test) {
+      if (test()) return Promise.resolve();
+      return new Promise(function (res, rej) { var s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = function () { rej(new Error('Could not load ' + src)); }; document.head.appendChild(s); });
+    }
+    function K() { return loadScript('clcrypto.js', function () { return !!window.CLCrypto; }).then(function () { return window.CLCrypto; }); }
+    function info() { return USER ? Auth.cloudFor(USER) : null; }
+    function on() { var c = info(); return !!(c && c.on && Hub.configured()); }
+    function api() { return Hub.ensure(); }
+    function gen() { var a = new Uint32Array(2); crypto.getRandomValues(a); return a[0].toString(36) + a[1].toString(36); }
+    function meta(uid) { return api().then(function (C) { return C.get('vault/' + uid); }); }
+    /* Upload now. quiet: no toasts, and never asks to sign in. */
+    function backupNow(quiet) {
+      var c = info(); if (!c || !c.on || busy) return Promise.resolve(false);
+      busy = true;
+      var text = backupText(), C, uid;
+      return Hub.cloudUser(!quiet).then(function (u) {
+        if (u.uid !== c.uid) throw new Error('Signed in to a different Google account (' + u.email + '). Cloud backup is for ' + c.email + '.');
+        uid = u.uid; return api();
+      }).then(function (api_) { C = api_; return Promise.all([K(), C.get('vault/' + uid)]); }).then(function (r) {
+        var Kr = r[0], m = r[1] || {};
+        var p = Kr.packText(c.dk, text), g = gen(), n = Math.ceil(p.ct.length / PART) || 1, jobs = [];
+        for (var i = 0; i < n; i++) jobs.push(C.set('vault/' + uid + '/parts/' + g + '_' + i, { d: p.ct.slice(i * PART, (i + 1) * PART) }));
+        return Promise.all(jobs).then(function () {
+          var at = new Date().toISOString();
+          return C.update('vault/' + uid, { gen: g, n: n, iv: p.iv, at: at, size: text.length, device: NATIVE ? 'Android' : (/iPhone|iPad/.test(navigator.userAgent) ? 'iPhone' : 'Web'), name: db.profile.name || '' }).then(function () {
+            var old = []; if (m.gen) for (var j = 0; j < (m.n || 0); j++) old.push(C.del('vault/' + uid + '/parts/' + m.gen + '_' + j).catch(function () {}));
+            var cc = info(); if (cc) { cc.last = at; cc.err = ''; Auth.setCloud(cc); }
+            return Promise.all(old);
+          });
+        });
+      }).then(function () { busy = false; if (!quiet) toast('Backed up to your encrypted cloud'); return true; })
+        .catch(function (e) { busy = false; var cc = info(); if (cc) { cc.err = String(e && e.message || e); Auth.setCloud(cc); } if (!quiet) toast('Cloud backup failed: ' + (e && e.message || e)); return false; });
+    }
+    function schedule() {
+      if (!on()) return;
+      clearTimeout(timer);
+      var c = info(), last = c.last ? new Date(c.last).getTime() : 0, wait = Math.max(DELAY, last + MIN_GAP - Date.now());
+      timer = setTimeout(function () { backupNow(true); }, wait);
+    }
+    /* Read the backup for a signed-in Google user with that backup's PIN. Resolves {data, dk} or an error string. */
+    function openBackup(uid, pin) {
+      var C;
+      return api().then(function (c) { C = c; return Promise.all([K(), C.get('vault/' + uid)]); }).then(function (r) {
+        var Kr = r[0], m = r[1];
+        if (!m || !m.gen) return 'No cloud backup yet';
+        return Kr.kek(pin, m.salt, m.iter).then(function (kek) {
+          var dk; try { dk = Kr.unwrapKey(kek, m.wrap); } catch (e) { return 'That PIN does not open this backup'; }
+          var parts = []; for (var i = 0; i < m.n; i++) parts.push(C.get('vault/' + uid + '/parts/' + m.gen + '_' + i));
+          return Promise.all(parts).then(function (ps) {
+            if (ps.some(function (x) { return !x; })) return 'The backup is incomplete. Try again in a minute.';
+            var text = Kr.unpackText(dk, m.iv, ps.map(function (x) { return x.d; }).join(''));
+            var x = parseBackup(text);
+            return typeof x === 'string' ? x : { data: x, dk: dk, meta: m };
+          });
+        });
+      });
+    }
+    /* Lock the data key with a (new) PIN. */
+    function rewrap(uid, dk, pin, existing) {
+      return Promise.all([K(), api()]).then(function (r) {
+        var Kr = r[0], C = r[1], salt = Kr.newSalt();
+        return Kr.kek(pin, salt).then(function (kek) {
+          var w = Kr.wrapKey(kek, dk), d = { salt: salt, iter: Kr.iter, wrap: w, v: 1 };
+          return existing ? C.update('vault/' + uid, d) : C.set('vault/' + uid, Object.assign({ gen: null, n: 0, at: null }, d));
+        });
+      });
+    }
+    function enable() {
+      if (!Hub.configured()) { toast('Cloud backup needs the online service'); return; }
+      form({ title: 'ENCRYPTED CLOUD BACKUP', sub: 'Backs up your whole account by itself after you change something, locked with your PIN. Open it on any phone or computer by signing in with the same Google account and entering your PIN. Nobody else can read it.', fields: [{ key: 'pin', label: 'Your PIN', type: 'pin', required: true }], submit: 'Turn on', onSubmit: function (v) {
+        if (!Auth.checkPin(v.pin)) return 'Wrong PIN';
+        toast('Connecting…');
+        Hub.cloudUser(true).then(function (u) {
+          return meta(u.uid).then(function (m) {
+            if (m && m.gen) {
+              actions('A CLOUD BACKUP ALREADY EXISTS', 'From ' + (m.name || 'another device') + ' on ' + (m.device || '?') + ', ' + whenText(m.at) + '.', [
+                { label: 'Restore it here', sub: 'Replaces what is in this account', fn: function () { Flow.cloudRestore(u, true); } },
+                { label: 'Replace it with this device', danger: true, sub: 'The cloud copy is overwritten', fn: function () {
+                  pinFor('PIN OF THAT BACKUP', 'Enter the PIN used when that backup was made, so its lock can be kept or reset.', function (old) {
+                    return openBackup(u.uid, old).then(function (r) { if (typeof r === 'string') return r; Auth.setCloud({ uid: u.uid, email: u.email, dk: r.dk, on: true }); return rewrap(u.uid, r.dk, v.pin, true).then(function () { return backupNow(false); }).then(function () { return null; }); });
+                  });
+                } }
+              ]);
+              return;
+            }
+            return K().then(function (Kr) {
+              var dk = Kr.newKey();
+              return rewrap(u.uid, dk, v.pin, false).then(function () { Auth.setCloud({ uid: u.uid, email: u.email, dk: dk, on: true }); return backupNow(false); });
+            });
+          });
+        }).catch(function (e) { if (!/cancel/.test(String(e && e.message))) toast('Could not turn on: ' + (e && e.message || e)); });
+      } });
+    }
+    function pinFor(title, sub, fn) {
+      form({ title: title, sub: sub, fields: [{ key: 'pin', label: 'PIN', type: 'pin', required: true }], submit: 'Continue', onSubmit: function (v) {
+        var p = fn(v.pin); if (p && p.then) { p.then(function (err) { if (err) { toast(err); setTimeout(function () { pinFor(title, err + '. ' + sub, fn); }, 300); } }); }
+      } });
+    }
+    /* New Google account: turn the cloud backup on straight away, locked with the PIN just chosen. */
+    function setupNew(pin, id) {
+      return Hub.cloudUser(false).then(function (u) {
+        return meta(u.uid).then(function (m) {
+          if (m && m.gen) return false;
+          return K().then(function (Kr) { var dk = Kr.newKey(); return rewrap(u.uid, dk, pin, !!m).then(function () { Auth.setCloud({ uid: u.uid, email: u.email, dk: dk, on: true }, id); return true; }); });
+        });
+      });
+    }
+    /* On start: first backup, or catch up on changes made while offline. */
+    setTimeout(function () {
+      if (!on()) return;
+      var c = info(), ch = db && db.backup && db.backup.changedAt;
+      if (!c.last || (ch && ch > c.last)) backupNow(true);
+    }, 6000);
+    /* One gentle offer to Google users who have not turned it on yet. */
+    setTimeout(function () {
+      var pg = (location.pathname.split('/').pop() || '');
+      if (!USER || !Hub.configured() || on() || !/^(Dashboard|Desktop)/.test(pg)) return;
+      var u = findUser(USER); if (!u || !u.google || (db.ui && db.ui.cloudAsked)) return;
+      update(function (d) { d.ui = d.ui || {}; d.ui.cloudAsked = true; });
+      actions('AUTOMATIC BACKUP', 'You use Google with Cyber Ledger. Turn on the encrypted cloud backup so your data is saved by itself and you can open it on any phone or computer.', [
+        { label: 'Turn it on', fn: enable },
+        { label: 'Not now', sub: 'You can turn it on later in Settings → Backup and restore', fn: function () {} }
+      ]);
+    }, 2500);
+    return { on: on, info: info, schedule: schedule, backupNow: backupNow, enable: enable, openBackup: openBackup, rewrap: rewrap, meta: meta, pinFor: pinFor, setupNew: setupNew };
+  })();
+  Flow.cloudRestore = function (u, here) {
+    Cloud.pinFor('RESTORE FROM CLOUD', 'Enter the PIN used on the device that made the backup.', function (pin) {
+      return Cloud.openBackup(u.uid, pin).then(function (r) {
+        if (typeof r === 'string') return r;
+        var keepPinNote = here ? '' : '';
+        askRestore(r.data, 'from your encrypted cloud backup (' + whenText(r.meta.at) + ')');
+        var cur = Auth.cloudFor(USER) || {};
+        Auth.setCloud({ uid: u.uid, email: u.email, dk: r.dk, on: true, last: cur.last });
+        return null;
+      });
+    });
+  };
+  Flow.cloudMenu = function () {
+    var c = Cloud.info();
+    if (!c || !c.on) return Cloud.enable();
+    actions('ENCRYPTED CLOUD BACKUP', c.email + ' · last ' + whenText(c.last) + (c.err ? ' · last try failed: ' + c.err : '') + '. Backs up by itself a little after you change something.', [
+      { label: 'Back up now', fn: function () { Cloud.backupNow(false); } },
+      { label: 'Restore from cloud', sub: 'Replaces what is in this account', fn: function () { Hub.cloudUser(true).then(function (u) { Flow.cloudRestore(u, true); }); } },
+      { label: 'Turn off on this device', sub: 'The cloud copy stays', fn: function () { c.on = false; Auth.setCloud(c); toast('Cloud backup is off on this device'); } },
+      { label: 'Delete the cloud backup', danger: true, sub: 'Removes it from the cloud for good', fn: function () {
+        confirm('Delete the cloud backup?', 'Every device using it stops having a cloud copy. Your data on this device stays.', 'Delete', function () {
+          Hub.cloudUser(true).then(function (u) { return Cloud.meta(u.uid).then(function (m) {
+            return Hub.ensure().then(function (C) { var js = []; if (m && m.gen) for (var i = 0; i < m.n; i++) js.push(C.del('vault/' + u.uid + '/parts/' + m.gen + '_' + i)); return Promise.all(js).then(function () { return C.del('vault/' + u.uid); }); });
+          }); }).then(function () { Auth.setCloud(null); toast('Cloud backup deleted'); }).catch(function (e) { toast(String(e && e.message || e)); });
+        });
+      } }
+    ]);
+  };
   Flow.fingerprint = function () {
     var me = Auth.current(); if (!me) return;
     if (Auth.bioFor(me.id)) {
@@ -3220,7 +3398,7 @@ body{margin:0}
     billStatus: billStatus, isoDay: isoDay, payRec: payRec, commitments: commitments, planState: planState, friends: friends, collections: collections, friendsPartDue: friendsPartDue,
     epfDeduction: epfDeduction, tnbLinkText: tnbLinkText, latestText: latestText, UTIL: UTIL, dateLabel: dateLabel, fundsError: fundsError, fromName: fromName, nextYm: nextYm, slipTotals: slipTotals, kwspTotal: kwspTotal, kwspProject: kwspProject, ageOn: ageOn, parseDay: parseDay, staffStat: staffStat, statSummary: statSummary, calcPay: calcPay, monthExtra: monthExtra, salaryNet: salaryNet, masterPoints: masterPoints, totals: totals, xp: xp,
     themeAttr: themeAttr, themeText: themeText, theme: function () { return activeTheme(); }, logo: logo, pickImage: pickImage,
-    version: APP_VERSION, build: APP_BUILD, openPalette: function () { openPalette(); }, bioReady: bioReady, Hub: Hub, reminderHidden: reminderHidden, coinInfo: coinInfo, coinDay: coinDay, EXP_CATS: EXP_CATS, defAcc: defAcc, payAcc: payAcc, Auth: Auth, native: nativeCall, googleReady: googleReady, googleLoginReady: googleLoginReady, googleLogin: googleLogin, parseBackup: parseBackup, whenText: whenText, pickFile: pickFile, setupSteps: setupSteps, setupProgress: setupProgress, page: PAGE, ext: EXT,
+    version: APP_VERSION, build: APP_BUILD, Cloud: Cloud, openPalette: function () { openPalette(); }, bioReady: bioReady, Hub: Hub, reminderHidden: reminderHidden, coinInfo: coinInfo, coinDay: coinDay, EXP_CATS: EXP_CATS, defAcc: defAcc, payAcc: payAcc, Auth: Auth, native: nativeCall, googleReady: googleReady, googleLoginReady: googleLoginReady, googleLogin: googleLogin, parseBackup: parseBackup, whenText: whenText, pickFile: pickFile, setupSteps: setupSteps, setupProgress: setupProgress, page: PAGE, ext: EXT,
     A: A, Flow: Flow, UI: { form: form, actions: actions, confirm: confirm, toast: toast, sheet: sheet }, share: share, wa: wa, copy: copy
   };
   window.Store = Store;
