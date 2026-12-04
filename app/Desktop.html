@@ -241,6 +241,9 @@ a{color:#22E4FF}a:hover{color:#7FEFFF}
   if (!NATIVE && navigator.storage && navigator.storage.persist) { try { navigator.storage.persist(); } catch (e) { /* ignore */ } }
   function bioReady() { try { return !!(NATIVE && typeof NATIVE.bioReady === 'function' && NATIVE.bioReady()); } catch (e) { return false; } }
   function googleReady() { try { return !!(NATIVE && NATIVE.googleReady()); } catch (e) { return false; } }
+  /* The Google sign-in button: the Android app's own sign-in, or Firebase in a browser. */
+  function googleLoginReady() { return googleReady() || (!NATIVE && !!FB_CONFIG && location.protocol !== 'file:'); }
+  function googleLogin() { return NATIVE ? nativeCall('googleSignIn') : Hub.webGoogle(); }
 
   /* ---------- accounts on this phone ---------- */
   function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
@@ -2721,7 +2724,7 @@ a{color:#22E4FF}a:hover{color:#7FEFFF}
     pickFile(function (text) { var x = parseBackup(text); if (typeof x === 'string') toast(x); else askRestore(x, 'from the file'); });
   };
   Flow.linkGoogle = function (then) {
-    nativeCall('googleSignIn').then(function (g) {
+    googleLogin().then(function (g) {
       if (!g.ok) { if (g.error !== 'cancelled') toast(g.error); return; }
       var gl = { sub: g.sub, email: g.email };
       var err = Auth.linkGoogle(gl);
@@ -2862,6 +2865,13 @@ a{color:#22E4FF}a:hover{color:#7FEFFF}
           set({ phase: 'loading' });
           C.signIn(g.idToken).then(afterUser).catch(function (e) { set({ phase: 'signin', error: msg(e) }); });
         });
+      },
+      /* Browser: Google sign-in through Firebase, shaped like the Android result ({ok, sub, email, name}). */
+      webGoogle: function () {
+        return (C ? Promise.resolve(C) : loadSdk().then(function (c) { C = c; return C.init(FB_CONFIG); }))
+          .then(function () { return C.signInPopup(); })
+          .then(function (u) { st.user = u; return { ok: true, sub: u.gsub || u.uid, email: u.email, name: u.name }; })
+          .catch(function (e) { var c = String(e && (e.code || e.message) || ''); return { ok: false, error: /popup-closed|cancelled-popup/.test(c) ? 'cancelled' : (/unauthorized-domain/.test(c) ? 'This website is not allowed yet. In Firebase, add aymanjem.github.io under Authentication → Settings → Authorized domains.' : msg(e)) }; });
       },
       signOut: function () { stop(); update(function () { hubLocal().fid = null; }); C.signOut().then(function () { afterUser(null); }); },
       me: function () { return st.user && st.members.filter(function (m) { return m.id === st.user.uid; })[0]; },
@@ -3211,7 +3221,7 @@ a{color:#22E4FF}a:hover{color:#7FEFFF}
     billStatus: billStatus, isoDay: isoDay, payRec: payRec, commitments: commitments, planState: planState, friends: friends, collections: collections, friendsPartDue: friendsPartDue,
     epfDeduction: epfDeduction, tnbLinkText: tnbLinkText, latestText: latestText, UTIL: UTIL, dateLabel: dateLabel, fundsError: fundsError, fromName: fromName, nextYm: nextYm, slipTotals: slipTotals, kwspTotal: kwspTotal, kwspProject: kwspProject, ageOn: ageOn, parseDay: parseDay, staffStat: staffStat, statSummary: statSummary, calcPay: calcPay, monthExtra: monthExtra, salaryNet: salaryNet, masterPoints: masterPoints, totals: totals, xp: xp,
     themeAttr: themeAttr, themeText: themeText, theme: function () { return activeTheme(); }, logo: logo, pickImage: pickImage,
-    version: APP_VERSION, build: APP_BUILD, openPalette: function () { openPalette(); }, bioReady: bioReady, Hub: Hub, reminderHidden: reminderHidden, coinInfo: coinInfo, coinDay: coinDay, EXP_CATS: EXP_CATS, defAcc: defAcc, payAcc: payAcc, Auth: Auth, native: nativeCall, googleReady: googleReady, parseBackup: parseBackup, whenText: whenText, pickFile: pickFile, setupSteps: setupSteps, setupProgress: setupProgress, page: PAGE, ext: EXT,
+    version: APP_VERSION, build: APP_BUILD, openPalette: function () { openPalette(); }, bioReady: bioReady, Hub: Hub, reminderHidden: reminderHidden, coinInfo: coinInfo, coinDay: coinDay, EXP_CATS: EXP_CATS, defAcc: defAcc, payAcc: payAcc, Auth: Auth, native: nativeCall, googleReady: googleReady, googleLoginReady: googleLoginReady, googleLogin: googleLogin, parseBackup: parseBackup, whenText: whenText, pickFile: pickFile, setupSteps: setupSteps, setupProgress: setupProgress, page: PAGE, ext: EXT,
     A: A, Flow: Flow, UI: { form: form, actions: actions, confirm: confirm, toast: toast, sheet: sheet }, share: share, wa: wa, copy: copy
   };
   window.Store = Store;
