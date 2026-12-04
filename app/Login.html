@@ -259,6 +259,7 @@ body{margin:0}
   var KEY = USER ? 'cyberledger:db:' + USER : null;
   var PAGE = (location.pathname.split('/').pop() || '').replace(/\.dc\.html$|\.html$/, '');
   var EXT = /\.dc\.html$/.test(location.pathname) ? '.dc.html' : '.html';
+  var WIDE = 900;
   if (!USER && PAGE !== 'Login' && PAGE !== 'index' && PAGE !== '') {
     try { location.replace('Login' + EXT); } catch (e) { /* ignore */ }
   }
@@ -2363,7 +2364,6 @@ body{margin:0}
   var DESK_NAV = [
     ['Command Center', 'Desktop', 'M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z'],
     ['This Month', 'Summary', 'M4 5h16v16H4zM4 10h16M9 3v4M15 3v4'],
-    ['Home', 'Dashboard', 'M3 11l9-8 9 8v10h-6v-6H9v6H3z'],
     ['Spaceship', 'Spaceship', 'M3 7h18v13H3zM9 7V4h6v3M3 13h18'],
     ['Crew Payroll', 'Payroll', 'M3 7h18v10H3zM12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4'],
     ['Safe House', 'SafeHouse', 'M3 11l9-8 9 8v10H3zM9 21v-6h6v6'],
@@ -2375,14 +2375,15 @@ body{margin:0}
     ["Parents' House", 'Parents', 'M3 11l9-8 9 8v10H3z'],
     ['Friends Hub', 'FriendsHub', 'M16 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2 20c0-3 2.7-5 6-5s6 2 6 5'],
     ['Family Hub', 'FamilyHub', 'M17 20v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2M10 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0M21 20v-2a4 4 0 0 0-3-3.9'],
-    ['Profile', 'Main', 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4.4 3.6-7 8-7s8 2.6 8 7']
+    ['Profile', 'Main', 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4.4 3.6-7 8-7s8 2.6 8 7'],
+    ['Phone view', 'Dashboard', 'M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM11 19h2']
   ];
   var EXT = /\.dc\.html$/.test(location.pathname) ? '.dc.html' : '.html';
   function pageName() { return (location.pathname.split('/').pop() || '').replace(/\.dc\.html$|\.html$/, ''); }
   var SHELL_CSS = '' +
     'body.cl-wide #dc-root{margin-left:236px}' +
     'body.cl-wide nav[aria-label="Main navigation"]{display:none!important}' +
-    'body.cl-wide #dc-root>div{max-width:640px!important;padding-bottom:24px}' +
+    'body.cl-wide #dc-root>div{max-width:640px!important;padding-bottom:24px}@media (max-width:1100px){body.cl-wide #dc-root{margin-left:200px}.cl-side{width:200px!important}}' +
     '.cl-side{position:fixed;left:0;top:0;bottom:0;width:236px;box-sizing:border-box;padding:18px 12px;background:#0A1120;border-right:1px solid #1C2B45;display:flex;flex-direction:column;gap:4px;z-index:40;overflow-y:auto;font-family:Rajdhani,sans-serif}' +
     '.cl-side .brand{font-family:Orbitron,sans-serif;font-weight:700;font-size:15px;letter-spacing:1px;color:#E6F1FF;padding:4px 10px 12px}' +
     '.cl-side a{display:flex;align-items:center;gap:10px;min-height:40px;padding:0 10px;border-radius:10px;text-decoration:none;font-weight:700;font-size:16px;color:#C3D2EA}' +
@@ -2407,7 +2408,9 @@ body{margin:0}
       { label: 'Commission and advance', hint: 'Action', fn: function () { Flow.monthPay(); } },
       { label: 'Share my business card', hint: 'Action', fn: function () { Flow.shareCard(); } },
       { label: 'Settings and backup', hint: 'Action', fn: function () { Flow.settings(); } },
-      { label: 'Lock / switch account', hint: 'Action', fn: function () { Auth.logout(); } }
+      { label: 'Lock / switch account', hint: 'Action', fn: function () { Auth.logout(); } },
+      { label: 'Desktop view (Command Center)', hint: 'View', fn: function () { location.href = 'Desktop' + EXT + '?phone=0'; } },
+      { label: 'Phone view', hint: 'View', fn: function () { location.href = 'Dashboard' + EXT + '?phone=1'; } }
     ];
     return go.concat(act);
   }
@@ -2439,13 +2442,17 @@ body{margin:0}
   function mountShell() {
     var pg = pageName();
     if (!document.getElementById('cl-shell-css')) { var st = document.createElement('style'); st.id = 'cl-shell-css'; st.textContent = themeAttr(SHELL_CSS); document.head.appendChild(st); }
-    var wide = window.innerWidth >= 1024 && pg !== 'Desktop' && pg !== 'Login' && pg !== 'Setup' && pg !== 'index' && !!Auth.current();
+    try { if (/[?&]phone=1/.test(location.search)) sessionStorage.setItem('cl:phone', '1'); if (/[?&]phone=0/.test(location.search)) sessionStorage.removeItem('cl:phone'); } catch (e) { /* */ }
+    var phonePref = false; try { phonePref = sessionStorage.getItem('cl:phone') === '1'; } catch (e) { /* */ }
+    /* Wide screen (computer, tablet, or a phone in "desktop site" mode): Home becomes the Command Center. */
+    if (window.innerWidth >= WIDE && pg === 'Dashboard' && !phonePref && Auth.current()) { location.replace('Desktop' + EXT); return; }
+    var wide = window.innerWidth >= WIDE && !phonePref && pg !== 'Desktop' && pg !== 'Login' && pg !== 'Setup' && pg !== 'index' && !!Auth.current();
     document.body.classList.toggle('cl-wide', wide);
     var side = document.querySelector('.cl-side');
     if (!wide) { if (side) side.parentNode.removeChild(side); return; }
     if (side) return;
     side = el('nav', { class: 'cl-side', 'aria-label': 'Sections' });
-    side.innerHTML = themeAttr('<div class="brand">CYBER LEDGER</div>' + DESK_NAV.map(function (n) { return '<a href="' + n[1] + EXT + '"' + (n[1] === pg ? ' class="on" aria-current="page"' : '') + '>' + icon(n[2]) + n[0] + '</a>'; }).join('') + '<button type="button" class="k">Jump to… <kbd>Ctrl K</kbd></button>');
+    side.innerHTML = themeAttr('<div class="brand">CYBER LEDGER</div>' + DESK_NAV.map(function (n) { return '<a href="' + n[1] + EXT + (n[0] === 'Phone view' ? '?phone=1' : (n[1] === 'Dashboard' ? '?phone=0' : '')) + '"' + (n[1] === pg ? ' class="on" aria-current="page"' : '') + '>' + icon(n[2]) + n[0] + '</a>'; }).join('') + '<button type="button" class="k">Jump to… <kbd>Ctrl K</kbd></button>');
     side.querySelector('.k').onclick = openPalette;
     document.body.appendChild(side);
   }
@@ -3474,6 +3481,7 @@ body{margin:0}
     var me = Auth.current();
     actions('SETTINGS', 'Cyber Ledger v' + APP_VERSION + '. ' + (me ? 'Signed in as ' + me.name + '. ' : '') + 'Your data is saved on this phone in your own account. Other accounts on this phone cannot see it.' + (db.backup && db.backup.google ? ' Backed up to ' + db.backup.google.email + '.' : ''), [
       { label: 'Lock / switch account', sub: 'Back to the sign-in screen', fn: function () { Auth.logout(); } },
+      window.innerWidth >= 900 ? { label: 'Desktop view', sub: 'The Command Center with a sidebar, for wide screens', fn: function () { location.href = 'Desktop' + EXT + '?phone=0'; } } : null,
       { label: 'Setup guide', sub: db.setupDone ? 'Go through the steps again' : 'Finish setting up your account', fn: function () { location.href = 'Setup' + EXT; } },
       { label: 'Theme · ' + activeTheme().name, sub: activeTheme().id === 'cyber' ? 'Try Kingdom, Pixel, Shadow Keep and more' : 'Tap to change or restore the original', fn: Flow.themes },
       { label: 'Receive bubble · ' + (uiState().qrHidden ? 'hidden' : 'shown'), sub: uiState().qrHidden ? 'Tap to show it again' : 'Tap to hide it. Drag it to move it anywhere.', fn: function () { Flow.toggleQrBubble(!uiState().qrHidden); } },
@@ -3704,7 +3712,7 @@ class Component extends DCLogic {
     const S = window.Store, A = S.Auth;
     const list = A.users();
     const legacy = A.hasLegacy() && list.length === 0;
-    const dest = () => { location.replace(window.innerWidth >= 1024 ? 'Desktop' + S.ext : 'Dashboard' + S.ext); };
+    const dest = () => { location.replace(window.innerWidth >= 900 ? 'Desktop' + S.ext : 'Dashboard' + S.ext); };
     if (A.current()) setTimeout(dest, 0);
     const showPin = (u, sub) => S.UI.form({
       title: 'HI ' + u.name.toUpperCase(), sub: sub,
