@@ -1,0 +1,36 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Add a friend on Cyber Ledger</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="app/icon-192.png">
+<link rel="stylesheet" href="style.css">
+<style>
+.box{max-width:460px;margin:40px auto;padding:26px;border-radius:22px;border:1px solid #24365a;background:radial-gradient(360px 180px at 50% 0,rgba(34,228,255,.16),transparent 70%),#0E1626;text-align:center}
+.box img{width:72px;height:72px;border-radius:18px}
+.box h1{font-size:26px;margin:14px 0 8px}
+.box .btn{display:block;margin:10px 0}
+.code{font-family:monospace;font-size:20px;letter-spacing:3px;color:var(--cy)}
+</style></head><body><div class="wrap">
+<div class="box">
+<img src="app/icon-192.png" alt="">
+<h1 id="t">Add a friend on Cyber Ledger</h1>
+<p class="lead" id="l">Someone shared their Cyber Ledger business card with you. Open it in the app to send them a friend request. Once they accept, you see what is between you two (shared bills, PayLater, loans) and can tell them when you pay.</p>
+<a class="btn p" id="open" href="#">Open in the Cyber Ledger app</a>
+<a class="btn s" id="web" href="#" style="border-color:var(--lime);color:var(--lime)">Use the web app instead</a>
+<a class="btn s" href="download/CyberLedger.apk" download>Get the Android app</a>
+<p class="note">Friend code <span class="code" id="c"></span>. You can also type it in the app: Friends Hub → Link with a friend's code.</p>
+</div>
+</div>
+<script>
+(function () {
+  var q = new URLSearchParams(location.search), c = (q.get('c') || '').toUpperCase().replace(/[^A-Z0-9]/g, ''), n = (q.get('n') || '').slice(0, 40);
+  document.getElementById('c').textContent = c || '—';
+  if (n) { document.getElementById('t').textContent = n + ' wants to be your friend'; }
+  var fallback = encodeURIComponent(location.origin + location.pathname.replace(/link\.html$/, '') + 'app/FriendsHub.html?card=' + c);
+  var isAndroid = /Android/i.test(navigator.userAgent);
+  document.getElementById('open').href = isAndroid
+    ? 'intent://friend?c=' + c + '#Intent;scheme=cyberledger;package=com.cyberledger.app;S.browser_fallback_url=' + fallback + ';end'
+    : 'cyberledger://friend?c=' + c;
+  document.getElementById('web').href = 'app/FriendsHub.html?card=' + c;
+})();
+</script>
+</body></html>
