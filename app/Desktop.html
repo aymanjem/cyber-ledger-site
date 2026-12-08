@@ -301,7 +301,7 @@ window.I18N_MS={"Cancel":"Batal","Save":"Simpan","Saved":"Disimpan","Done":"Siap
    that every screen reads and writes. Nothing leaves the phone. */
 (function () {
   var VERSION = 25;
-  var APP_VERSION = '1.21.0', APP_BUILD = '44';
+  var APP_VERSION = '1.21.1', APP_BUILD = '45';
   var USERS_KEY = 'cyberledger:users', SESSION_KEY = 'cyberledger:session', LEGACY_KEY = 'cyberledger:db';
 
   /* ---------- SHA-256 (for PINs; WebView file pages have no crypto.subtle) ---------- */
@@ -5009,6 +5009,7 @@ window.I18N_MS={"Cancel":"Batal","Save":"Simpan","Saved":"Disimpan","Done":"Siap
       text: function (s, x, y, o) {
         o = o || {}; var size = o.size || 10, t = pdfText(s), w = pdfWidth(t, size, o.bold);
         if (o.max && w > o.max) { while (t.length > 1 && pdfWidth(t + '...', size, o.bold) > o.max) t = t.slice(0, -1); t += '...'; w = pdfWidth(t, size, o.bold); }
+        if (o.spacing && t.length > 1) w += o.spacing * (t.length - 1);
         if (o.align === 'right') x -= w; else if (o.align === 'center') x -= w / 2;
         ops.push('BT /' + (o.bold ? 'F2' : 'F1') + ' ' + size + ' Tf ' + col(o.color || '#000000') + ' rg ' + (o.spacing || 0) + ' Tc ' + x.toFixed(2) + ' ' + (H - y).toFixed(2) + ' Td (' + t.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)') + ') Tj ET');
       },
@@ -5185,10 +5186,13 @@ window.I18N_MS={"Cancel":"Batal","Save":"Simpan","Saved":"Disimpan","Done":"Siap
         { key: 'bankName', label: 'Bank for payment', value: B.bankName || '', placeholder: 'e.g. Maybank' },
         { key: 'bankAcc', label: 'Account number (printed on invoices)', value: B.bankAcc || '' },
         { key: 'terms', label: 'Payment terms (days)', type: 'number', value: B.terms || 30 },
+        { key: 'sstNo', label: 'SST registration no. (only if registered)', value: B.sstNo || '' },
+        { key: 'sstRate', label: 'SST rate %', type: 'number', value: B.sstRate || 8 },
+        { key: 'invNotes', label: 'Invoice terms and notes (optional)', type: 'textarea', value: B.invNotes || '', placeholder: 'e.g. Payment within 30 days. Warranty 3 months on workmanship.' },
         { key: 'invPrefix', label: 'Invoice number prefix', value: B.invPrefix }
       ],
       onSubmit: function (v) {
-        update(function () { var b = biz(); ['name', 'reg', 'about', 'phone', 'email', 'address', 'bankName', 'bankAcc', 'invPrefix'].forEach(function (k) { b[k] = v[k] || ''; }); b.terms = v.terms || 30; b.skills = String(v.skills || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean); if (!b.invPrefix) b.invPrefix = 'INV'; });
+        update(function () { var b = biz(); ['name', 'reg', 'about', 'phone', 'email', 'address', 'bankName', 'bankAcc', 'invPrefix', 'sstNo', 'invNotes'].forEach(function (k) { b[k] = v[k] || ''; }); b.terms = v.terms || 30; b.sstRate = v.sstRate || 8; b.skills = String(v.skills || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean); if (!b.invPrefix) b.invPrefix = 'INV'; });
         toast('Saved');
       } });
   };
@@ -5228,19 +5232,30 @@ window.I18N_MS={"Cancel":"Batal","Save":"Simpan","Saved":"Disimpan","Done":"Siap
   Flow.jobInvoice = function (j) {
     var B = biz(), no = j.inv ? j.inv.no : B.invPrefix + '-' + new Date().getFullYear() + '-' + ('00' + B.invNext).slice(-3);
     var items = j.items && j.items.length ? j.items : [{ desc: j.title, qty: 1, rate: j.value }];
-    form({ title: j.inv ? 'INVOICE ' + no : 'CREATE INVOICE', sub: 'For ' + j.client + '. Payments already received are shown as paid on the invoice.', submit: j.inv ? 'Save and share' : 'Create and share',
+    var inv = j.inv || {};
+    form({ title: j.inv ? 'INVOICE ' + no : 'CREATE INVOICE', sub: 'For ' + j.client + '. One item per line: "description | qty | unit price", or "description = amount". Payments already received show as paid.', submit: j.inv ? 'Save and share' : 'Create and share',
       fields: [
         { key: 'no', label: 'Invoice no.', value: no, required: true },
-        { key: 'date', label: 'Invoice date', type: 'date', value: j.inv ? j.inv.date : todayIso(), required: true },
-        { key: 'terms', label: 'Payment due in (days)', type: 'number', value: j.inv && j.inv.terms ? j.inv.terms : B.terms },
-        { key: 'lines', label: 'Items: one per line, "description = amount"', type: 'textarea', value: items.map(function (x) { return x.desc + ' = ' + r2(x.qty * x.rate); }).join('\n') }
+        { key: 'date', label: 'Invoice date', type: 'date', value: inv.date || todayIso(), required: true },
+        { key: 'terms', label: 'Payment due in (days)', type: 'number', value: inv.terms !== undefined ? inv.terms : B.terms },
+        { key: 'lines', label: 'Items', type: 'textarea', value: items.map(function (x) { return (x.qty || 1) === 1 ? x.desc + ' = ' + r2(x.rate) : x.desc + ' | ' + x.qty + ' | ' + r2(x.rate); }).join('\n'), placeholder: 'Cable 2.5mm | 3 | 120\nLabour = 1500' },
+        { key: 'discount', label: 'Discount (RM, optional)', type: 'money', value: inv.discount || '' },
+        { key: 'taxRate', label: 'SST % (only if you are SST-registered)', type: 'number', value: inv.taxRate !== undefined ? inv.taxRate : (B.sstNo ? (B.sstRate || 8) : '') }
       ],
       onSubmit: function (v) {
-        var lines = String(v.lines || '').split('\n').map(function (l) { var m = l.split('='); var a = parseFloat(String(m[1] || '').replace(/[^0-9.]/g, '')); return m[0].trim() && a > 0 ? { desc: m[0].trim(), qty: 1, rate: r2(a) } : null; }).filter(Boolean);
-        if (!lines.length) return 'Add at least one item with an amount, e.g. Wiring = 1500';
-        var tot = 0; lines.forEach(function (x) { tot += x.rate; });
+        var lines = String(v.lines || '').split('\n').map(function (l) {
+          var n = function (t) { return parseFloat(String(t || '').replace(/[^0-9.]/g, '')); };
+          if (l.indexOf('|') >= 0) { var p = l.split('|'); var q = n(p[1]) || 1, u = n(p[2]); return p[0].trim() && u > 0 ? { desc: p[0].trim(), qty: q, rate: r2(u) } : null; }
+          var m = l.split('='); var a = n(m[1]); return m[0].trim() && a > 0 ? { desc: m[0].trim(), qty: 1, rate: r2(a) } : null;
+        }).filter(Boolean);
+        if (!lines.length) return 'Add at least one item with an amount, e.g. Labour = 1500';
         var first = !j.inv, dd = new Date(Date.parse(v.date) + (v.terms || 0) * 864e5).toISOString().slice(0, 10);
-        update(function () { j.items = lines; j.value = r2(tot); j.inv = { no: v.no, date: v.date, terms: v.terms || 0, dueDate: dd }; if (j.status === 'active') { j.status = 'done'; j.progress = 100; } if (first) biz().invNext += 1; log('Invoice ' + v.no + ' · ' + j.client + ' · ' + fmt(tot)); });
+        update(function () {
+          j.items = lines; j.inv = { no: v.no, date: v.date, terms: v.terms || 0, dueDate: dd, discount: v.discount || 0, taxRate: v.taxRate || 0 };
+          j.value = invTotals(j).total;
+          if (j.status === 'active') { j.status = 'done'; j.progress = 100; j.doneOn = j.doneOn || todayIso(); }
+          if (first) biz().invNext += 1; log('Invoice ' + v.no + ' · ' + j.client + ' · ' + fmt(j.value));
+        });
         Flow.jobPdf(j, 'invoice');
       } });
   };
@@ -5338,6 +5353,109 @@ window.I18N_MS={"Cancel":"Batal","Save":"Simpan","Saved":"Disimpan","Done":"Siap
     d.text('Made with Cyber Ledger', R, 800, { size: 8, color: MUTE, align: 'right' });
     return d;
   }
+  /* Amount in words, as printed on Malaysian invoices: "Ringgit Malaysia Two Thousand Four Hundred and Sen Fifty Only" */
+  function moneyWords(n) {
+    var ones = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
+    var tens = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+    function three(x) { var s = []; if (x >= 100) { s.push(ones[Math.floor(x / 100)] + ' Hundred'); x %= 100; } if (x >= 20) { s.push(tens[Math.floor(x / 10)] + (x % 10 ? ' ' + ones[x % 10] : '')); } else if (x) s.push(ones[x]); return s.join(' '); }
+    function words(x) { if (!x) return 'Zero'; var parts = [], units = [[1e9, 'Billion'], [1e6, 'Million'], [1e3, 'Thousand']]; units.forEach(function (u) { if (x >= u[0]) { parts.push(three(Math.floor(x / u[0])) + ' ' + u[1]); x %= u[0]; } }); if (x) parts.push(three(x)); return parts.join(' '); }
+    var rm = Math.floor(r2(n) + 1e-9), sen = Math.round((r2(n) - rm) * 100);
+    return 'Ringgit Malaysia ' + words(rm) + (sen ? ' and Sen ' + words(sen) : '') + ' Only';
+  }
+  function invTotals(j) {
+    var items = j.items && j.items.length ? j.items : [{ desc: j.title, qty: 1, rate: j.value }], sub = 0;
+    items.forEach(function (x) { sub += r2((x.qty || 1) * (x.rate || 0)); });
+    sub = r2(sub); var inv = j.inv || {}, disc = r2(inv.discount || 0), taxable = r2(sub - disc), tax = r2(taxable * (inv.taxRate || 0) / 100);
+    return { items: items, sub: sub, disc: disc, tax: tax, total: r2(taxable + tax) };
+  }
+  function wrapText(d, s, size, width, bold) {
+    var out = [], line = ''; String(s || '').split(/\s+/).forEach(function (w) { var t = line ? line + ' ' + w : w; if (d.width(pdfText(t), size, bold) > width && line) { out.push(line); line = w; } else line = t; }); if (line) out.push(line); return out;
+  }
+  function invoicePdf(j) {
+    var B = biz(), d = PdfDoc(), L = 40, R = 555, W = R - L;
+    var NAVY = '#0F2341', ACC = '#14B8C8', INK = '#1A2433', MUTE = '#66758A', LINE = '#DCE2EA', SOFT = '#F5F7FA';
+    var T = invTotals(j), paid = jobPaid(j), due = Math.max(0, r2(T.total - paid)), today = todayIso();
+    var status = due < 0.005 ? ['PAID', '#1E9E5A'] : paid > 0 ? ['PARTIALLY PAID', '#D98A00'] : j.inv.dueDate && j.inv.dueDate < today ? ['OVERDUE', '#D64545'] : ['DUE', NAVY];
+    var name = B.name || db.profile.name || '';
+    d.rect(0, 0, 595, 6, NAVY); d.rect(0, 6, 595, 2, ACC);
+    // business mark + details
+    var ini = name.split(/\s+/).filter(Boolean).slice(0, 2).map(function (w) { return w.charAt(0).toUpperCase(); }).join('') || 'CL';
+    d.rect(L, 34, 46, 46, NAVY); d.text(ini, L + 23, 64, { size: 17, bold: true, color: '#FFFFFF', align: 'center' });
+    var x0 = L + 60, y = 46;
+    d.text(name, x0, y, { size: 15, bold: true, color: NAVY, max: 260 }); y += 14;
+    if (B.reg) { d.text('Registration No. ' + B.reg, x0, y, { size: 8.5, color: MUTE }); y += 11; }
+    String(B.address || '').split('\n').filter(Boolean).slice(0, 3).forEach(function (l) { d.text(l, x0, y, { size: 8.5, color: INK, max: 260 }); y += 11; });
+    var contact = [B.phone ? 'Tel ' + B.phone : '', B.email].filter(Boolean).join('   '); if (contact) { d.text(contact, x0, y, { size: 8.5, color: INK, max: 260 }); y += 11; }
+    if (B.sstNo) { d.text('SST No. ' + B.sstNo, x0, y, { size: 8.5, color: MUTE }); y += 11; }
+    // title + status
+    d.text('INVOICE', R, 62, { size: 28, bold: true, color: NAVY, align: 'right', spacing: 2 });
+    var sw = d.width(status[0], 8.5, true) + status[0].length + 18; d.rect(R - sw, 72, sw, 17, status[1]); d.text(status[0], R - sw / 2, 84, { size: 8.5, bold: true, color: '#FFFFFF', align: 'center', spacing: 1 });
+    y = Math.max(y, 100) + 12; d.line(L, y, R, y, LINE, 0.8); y += 22;
+    // bill to + meta
+    var top = y;
+    d.text('BILL TO', L, y, { size: 8, bold: true, color: ACC, spacing: 1.5 }); y += 16;
+    d.text(j.client, L, y, { size: 12, bold: true, color: INK, max: 270 }); y += 14;
+    String(j.clientAddr || '').split('\n').filter(Boolean).slice(0, 4).forEach(function (l) { d.text(l, L, y, { size: 9, color: INK, max: 270 }); y += 12; });
+    var terms = j.inv.terms ? 'Net ' + j.inv.terms + ' days' : 'Due on receipt';
+    var meta = [['Invoice No.', j.inv.no], ['Invoice Date', jlabel(j.inv.date)], ['Due Date', j.inv.dueDate ? jlabel(j.inv.dueDate) : '-'], ['Payment Terms', terms]].concat(j.ref ? [['PO / LO Ref.', j.ref]] : []);
+    var my = top - 4; d.rect(330, my - 10, R - 330, meta.length * 18 + 12, SOFT);
+    meta.forEach(function (r, k) { var yy = my + 6 + k * 18; d.text(r[0], 342, yy, { size: 8.5, color: MUTE }); d.text(r[1], R - 12, yy, { size: 9.5, bold: true, color: INK, align: 'right', max: 120 }); });
+    y = Math.max(y, my + meta.length * 18 + 6) + 14;
+    // project line
+    d.text('Project', L, y, { size: 8.5, color: MUTE }); d.text(j.title + (j.start ? '   (' + jlabel(j.start) + (j.doneOn ? ' - ' + jlabel(j.doneOn) : j.due ? ' - ' + jlabel(j.due) : '') + ')' : ''), L + 48, y, { size: 9.5, bold: true, color: INK, max: W - 48 }); y += 18;
+    // items table
+    var cNo = L + 10, cDesc = L + 36, cQty = L + 330, cUnit = L + 420, cAmt = R - 10;
+    d.rect(L, y, W, 24, NAVY);
+    [['NO.', cNo, 'left'], ['DESCRIPTION', cDesc, 'left'], ['QTY', cQty, 'right'], ['UNIT PRICE (RM)', cUnit, 'right'], ['AMOUNT (RM)', cAmt, 'right']].forEach(function (h) { d.text(h[0], h[1], y + 15.5, { size: 7.5, bold: true, color: '#FFFFFF', align: h[2], spacing: 0.8 }); });
+    y += 24;
+    var num = function (v) { return fmt(v).replace('RM ', ''); };
+    T.items.slice(0, 12).forEach(function (x, k) {
+      var lines = wrapText(d, x.desc, 9.5, cQty - cDesc - 40).slice(0, 3), h = 12 + lines.length * 12;
+      if (k % 2) d.rect(L, y, W, h, SOFT);
+      d.text(String(k + 1), cNo, y + 16, { size: 9.5, color: MUTE });
+      lines.forEach(function (l, i) { d.text(l, cDesc, y + 16 + i * 12, { size: 9.5, color: INK }); });
+      d.text(String(x.qty || 1), cQty, y + 16, { size: 9.5, color: INK, align: 'right' });
+      d.text(num(x.rate), cUnit, y + 16, { size: 9.5, color: INK, align: 'right' });
+      d.text(num(r2((x.qty || 1) * x.rate)), cAmt, y + 16, { size: 9.5, bold: true, color: INK, align: 'right' });
+      y += h; d.line(L, y, R, y, LINE, 0.5);
+    });
+    y += 12;
+    // totals (right) + amount in words (left)
+    var tx = 345, rows = [['Subtotal', T.sub]];
+    if (T.disc) rows.push(['Discount', -T.disc]);
+    if (T.tax) rows.push(['SST ' + (j.inv.taxRate || 0) + '%', T.tax]);
+    rows.push(['Total', T.total]);
+    if (paid) rows.push(['Less: Amount Paid', -paid]);
+    var ty = y;
+    rows.forEach(function (r) { var tot = r[0] === 'Total'; d.text(r[0], tx, ty + 12, { size: 9.5, bold: tot, color: tot ? INK : MUTE }); d.text((r[1] < 0 ? '- ' : '') + num(Math.abs(r[1])), cAmt, ty + 12, { size: 9.5, bold: tot, color: INK, align: 'right' }); ty += 18; if (tot) d.line(tx, ty - 4, R, ty - 4, LINE, 0.5); });
+    d.rect(tx - 10, ty, R - tx + 10, 30, NAVY);
+    d.text('BALANCE DUE', tx, ty + 19, { size: 9.5, bold: true, color: '#FFFFFF', spacing: 1 });
+    d.text('RM ' + num(due), cAmt, ty + 20, { size: 13, bold: true, color: '#FFFFFF', align: 'right' });
+    ty += 30;
+    d.text(paid && due > 0.004 ? 'BALANCE DUE IN WORDS' : 'AMOUNT IN WORDS', L, y + 12, { size: 7.5, bold: true, color: ACC, spacing: 1.2 });
+    wrapText(d, moneyWords(due > 0.004 ? due : T.total), 9, 270, true).slice(0, 3).forEach(function (l, i) { d.text(l, L, y + 27 + i * 12, { size: 9, bold: true, color: INK }); });
+    y = Math.max(ty, y + 70) + 24;
+    // payment details
+    if (B.bankAcc || B.bankName) {
+      d.rect(L, y, W, 74, '#FFFFFF', LINE); d.rect(L, y, 4, 74, ACC);
+      d.text('PAYMENT DETAILS', L + 16, y + 18, { size: 8, bold: true, color: ACC, spacing: 1.5 });
+      [['Bank', B.bankName || '-'], ['Account Name', name], ['Account No.', B.bankAcc || '-']].forEach(function (r, k) { d.text(r[0], L + 16, y + 35 + k * 14, { size: 8.5, color: MUTE }); d.text(r[1], L + 100, y + 35 + k * 14, { size: 9.5, bold: true, color: INK, max: 200 }); });
+      d.text('Please use', 330, y + 35, { size: 8.5, color: MUTE }); d.text(j.inv.no, 330, y + 49, { size: 11, bold: true, color: NAVY }); d.text('as the payment reference.', 330, y + 63, { size: 8.5, color: MUTE });
+      y += 92;
+    }
+    // terms
+    var notes = (B.invNotes || 'Payment is due within ' + (j.inv.terms || 0) + ' days of the invoice date. Please send the payment advice or transfer slip after payment. Thank you for your business.');
+    d.text('TERMS & NOTES', L, y, { size: 8, bold: true, color: ACC, spacing: 1.5 }); y += 14;
+    wrapText(d, notes, 8.5, W).slice(0, 5).forEach(function (l) { d.text(l, L, y, { size: 8.5, color: INK }); y += 11.5; });
+    // signature
+    var sy = Math.max(y + 30, 720);
+    if (sy < 770) { d.line(R - 170, sy, R, sy, INK, 0.6); d.text('Authorised Signature', R - 85, sy + 13, { size: 8.5, color: MUTE, align: 'center' }); d.text(name, R - 85, sy + 25, { size: 8.5, bold: true, color: INK, align: 'center', max: 170 }); }
+    // footer
+    d.line(L, 800, R, 800, LINE, 0.5);
+    d.text('This is a computer-generated invoice.', L, 814, { size: 7.5, color: MUTE });
+    d.text(name + (B.reg ? ' (' + B.reg + ')' : '') + '   |   Page 1 of 1', R, 814, { size: 7.5, color: MUTE, align: 'right' });
+    return d;
+  }
   function resumePdf() {
     var B = biz(), d = jobDocPdf('resume'), L = 40, R = 555, W = R - L, INK = '#1A2433', MUTE = '#5B6B82', ACC = '#14B8C8', LINE = '#D5DCE6', y = 128;
     if (B.about) { var words = String(B.about).split(/\s+/), line = ''; words.forEach(function (w) { var t = line ? line + ' ' + w : w; if (d.width(pdfText(t), 10) > W) { d.text(line, L, y, { size: 10, color: INK }); y += 14; line = w; } else line = t; }); if (line) { d.text(line, L, y, { size: 10, color: INK }); y += 14; } y += 10; }
@@ -5361,7 +5479,7 @@ window.I18N_MS={"Cancel":"Batal","Save":"Simpan","Saved":"Disimpan","Done":"Siap
   }
   Flow.jobPdf = function (j, kind, pay) {
     withBusy(kind === 'invoice' ? 'Making the invoice…' : 'Making the receipt…', null, function () {
-      var pdf = jobDocPdf(kind, j, pay).build(kind === 'invoice' ? 'Invoice ' + j.inv.no : 'Receipt ' + pay.rcp), no = kind === 'invoice' ? j.inv.no : pay.rcp;
+      var pdf = (kind === 'invoice' ? invoicePdf(j) : jobDocPdf(kind, j, pay)).build(kind === 'invoice' ? 'Invoice ' + j.inv.no : 'Receipt ' + pay.rcp), no = kind === 'invoice' ? j.inv.no : pay.rcp;
       hideBusy();
       shareOrSave(no.replace(/[^A-Za-z0-9-]/g, '_') + '.pdf', latin1B64(pdf), (kind === 'invoice' ? 'Invoice ' + no + ' · ' + j.title + ' · ' + fmt(jobLeft(j)) + ' due' : 'Receipt ' + no + ' · ' + fmt(pay.amt) + ' received, thank you'));
     });
