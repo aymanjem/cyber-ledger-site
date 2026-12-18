@@ -37,6 +37,26 @@ body{font-family:'Rajdhani',system-ui,sans-serif;font-size:18px}
 .how{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:10px 0 26px}
 .how div{padding:16px;border-radius:16px;border:1px solid var(--line);background:var(--card)}
 .how b{display:block;font-family:'Orbitron',system-ui;font-size:13px;letter-spacing:1px;color:var(--cy);margin-bottom:4px}
+.jump{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 6px}
+.jump a{padding:9px 14px;border-radius:999px;border:1px solid var(--ac);color:var(--ac);text-decoration:none;font-weight:700}
+.app2{margin:26px 0;padding:24px;border-radius:22px;background:var(--card);border:1px solid var(--line);border-top:3px solid var(--ac);display:flex;flex-direction:column;gap:12px;scroll-margin-top:12px}
+.app2 .hd{display:flex;align-items:center;gap:14px}
+.app2 h2{font-family:'Orbitron',system-ui;font-size:24px;margin:0}
+.app2 h3{font-family:'Orbitron',system-ui;font-size:12px;letter-spacing:2px;color:var(--ac);margin:10px 0 0;text-transform:uppercase}
+.app2 .intro{margin:0;color:#C3D2EA;max-width:760px}
+.gal{display:flex;gap:14px;overflow-x:auto;padding:4px 2px 10px;scroll-snap-type:x mandatory}
+.gal figure{margin:0;flex:none;scroll-snap-align:start}
+.gal figcaption{color:var(--mut);font-size:14px;margin-top:6px;text-align:center}
+.ph img{width:220px;border-radius:26px;border:6px solid #1a2740;box-shadow:0 14px 40px rgba(0,0,0,.45);display:block}
+.pc{width:min(720px,88vw);border-radius:12px;overflow:hidden;border:1px solid #24365a;background:#0A1120;box-shadow:0 14px 40px rgba(0,0,0,.45)}
+.pc img{width:100%;display:block}
+.pc figcaption{padding:4px 0 8px}
+.chrome{display:flex;gap:6px;padding:8px 10px;background:#121c30}.chrome i{width:10px;height:10px;border-radius:50%;background:#2a3c5c}
+.pf{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:6px}
+.pf>div{padding:14px 16px;border-radius:14px;background:#0A1120;border:1px solid var(--line)}
+.pf h4{margin:0 0 6px;color:var(--ac);font-size:16px}
+.pf ul{margin:0;padding-left:18px}.pf li{margin:3px 0}
+.soon{color:var(--mut);margin:0;padding:18px;border:1px dashed var(--line);border-radius:14px;text-align:center}
 @media (max-width:760px){.apps,.how{grid-template-columns:1fr}}
 </style></head>
 <body><div class="wrap wide">
@@ -49,79 +69,36 @@ body{font-family:'Rajdhani',system-ui,sans-serif;font-size:18px}
 <p class="lead">Four apps made for everyday work at Apih Gadget, a phone repair and gadget shop, and for managing money with family, friends and housemates. Three are in daily use and one is on the way. Demos are by request: email <a href="mailto:apihgadget@gmail.com">apihgadget@gmail.com</a>.</p>
 </header>
 
-<section class="apps" id="apps" aria-label="Apps">
-
-<article class="app" style="--ac:var(--cy)">
+<div id="apps"><nav class="jump" aria-label="Apps"><a href="#cyber-ledger" style="--ac:var(--cy)">Cyber Ledger</a><a href="#repair-tracker" style="--ac:var(--amb)">Repair Tracker</a><a href="#pos" style="--ac:var(--lime)">Inventory POS</a><a href="#agmart" style="--ac:var(--pk)">AgMart</a></nav>
+<section class="app2" id="cyber-ledger" style="--ac:var(--cy)">
 <div class="hd"><div class="ico"><img src="app/icon-192.png" alt=""></div><div><h2>Cyber Ledger</h2><div class="for">Personal, family and team finance</div></div></div>
-<div class="plats"><span class="st">In use</span><span>Android</span><span>Web</span><span>Computer</span><span>English · Bahasa Melayu</span></div>
-<p>Bills, PayLater, loans and salary in one private app with a sci-fi game look. Built for people who manage money for a circle: housemates, siblings, friends and staff.</p>
-<ul>
-<li>Wallet, cash and every bill, with reminders before they are due</li>
-<li>PayLater instalments, including purchases friends make on your account</li>
-<li>Housemate bill splits by month, with a shared board for the house</li>
-<li>Family collection for parents' bills, staff payslips and company bills</li>
-<li>Freelance jobs with professional invoices and receipts as PDF</li>
-<li>Export everything to Excel with live formulas</li>
-</ul>
-<div class="mock" aria-hidden="true"><span class="k">THIS MONTH · DEMO DATA</span>
-<div class="r"><span>Still to pay</span><b class="amb">RM 1,240.50</b></div>
-<div class="r"><span>Friends owe you</span><b class="lime">RM 386.00</b></div>
-<div class="r"><span>House bills · Nov</span><span class="pill" style="background:rgba(255,176,32,.15);color:var(--amb)">2 of 3 paid</span></div></div>
+<div class="plats"><span class="st">In use</span><span>Android</span><span>Web and iPhone</span><span>Computer</span><span>English · Bahasa Melayu</span></div>
+<p class="intro">Bills, PayLater, loans and salary in one private app with a sci-fi game look. Built for people who manage money for a circle: housemates, siblings, friends and staff.</p>
+<h3>Phone</h3><div class="gal"><figure class="ph"><img src="shots/cl-home.jpg" alt="Home: wallet, spend and receive" loading="lazy"><figcaption>Home: wallet, spend and receive</figcaption></figure><figure class="ph"><img src="shots/cl-friends.jpg" alt="Friends and housemates" loading="lazy"><figcaption>Friends and housemates</figcaption></figure><figure class="ph"><img src="shots/cl-house.jpg" alt="Safe House: bill shares by month" loading="lazy"><figcaption>Safe House: bill shares by month</figcaption></figure><figure class="ph"><img src="shots/cl-month.jpg" alt="This month: to pay and to collect" loading="lazy"><figcaption>This month: to pay and to collect</figcaption></figure><figure class="ph"><img src="shots/cl-assets.jpg" alt="Assets and net equity" loading="lazy"><figcaption>Assets and net equity</figcaption></figure></div><h3>Computer</h3><div class="gal wides"><figure class="pc"><div class="chrome"><i></i><i></i><i></i></div><img src="shots/cl-desktop.jpg" alt="Command Center: the month at a glance" loading="lazy"><figcaption>Command Center: the month at a glance</figcaption></figure></div><div class="pf"><div><h4>Android app</h4><ul><li>PIN or fingerprint login</li><li>Backup to Google Drive</li><li>One-tap in-app updates</li><li>Save invoices, payslips and Excel exports to the phone</li><li>Works offline; data stays on the phone</li></ul></div><div><h4>Web and iPhone</h4><ul><li>Open in any browser, or add to the Home Screen on iPhone</li><li>Same features as the app</li><li>Fingerprint login and Google Drive backup are Android-only</li></ul></div><div><h4>Computer</h4><ul><li>Command Center with calendar, money split and net worth</li><li>Sidebar to every area</li><li>Jump to any page with Ctrl+K</li><li>Wider tables for payroll and company bills</li></ul></div></div>
 <div class="acts"><a class="btn d" href="mailto:apihgadget@gmail.com?subject=Demo%20request%3A%20Cyber%20Ledger&amp;body=Hi%2C%20I%27d%20like%20a%20demo%20of%20Cyber%20Ledger.%0A%0AName%3A%0AWhat%20I%20would%20use%20it%20for%3A">Request a demo</a><a class="btn s" href="cyber-ledger.html">Full tour</a><a class="btn s" href="changelog.html">What's new</a></div>
-</article>
-
-<article class="app" style="--ac:var(--amb)">
+</section>
+<section class="app2" id="repair-tracker" style="--ac:var(--amb)">
 <div class="hd"><div class="ico"><svg viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M10.5 18.5h3M14.5 7.5l-3 3 1.5 1.5-3 3"/></svg></div><div><h2>APIH Repair Tracker</h2><div class="for">Phone repair jobs, from drop-off to pickup</div></div></div>
 <div class="plats"><span class="st">In use</span><span>Android</span><span>Web</span><span>Computer</span></div>
-<p>Every repair job in one place, for the counter, the technicians and the partner shops that send in repairs.</p>
-<ul>
-<li>Job board by status, plus a compact table view for the PC</li>
-<li>Scan an IMEI to see a phone's full repair history</li>
-<li>Several parts per job, and two technicians on one job</li>
-<li>Technician commission worked out from profit, month by month</li>
-<li>Monthly statements as PDF for partner shops</li>
-<li>Supplier invoices, label printing on a NIIMBOT printer, PIN login by role</li>
-</ul>
-<div class="mock" aria-hidden="true"><span class="k">JOB BOARD · DEMO DATA</span>
-<div class="r"><span>#1042 · Screen + battery</span><span class="pill" style="background:rgba(34,228,255,.15);color:var(--cy)">In repair</span></div>
-<div class="r"><span>#1041 · Charging port</span><span class="pill" style="background:rgba(182,255,59,.15);color:var(--lime)">Ready</span></div>
-<div class="r"><span>#1038 · Back glass</span><span class="pill" style="background:rgba(255,176,32,.15);color:var(--amb)">Waiting part</span></div></div>
-<div class="acts"><a class="btn d" href="mailto:apihgadget@gmail.com?subject=Demo%20request%3A%20APIH%20Repair%20Tracker&amp;body=Hi%2C%20I%27d%20like%20a%20demo%20of%20the%20APIH%20Repair%20Tracker.%0A%0AName%3A%0AShop%3A">Request a demo</a></div>
-</article>
-
-<article class="app" style="--ac:var(--lime)">
+<p class="intro">Every repair job in one place, for the counter, the technicians and the partner shops that send in repairs.</p>
+<h3>Phone</h3><div class="gal"><figure class="ph"><img src="shots/rt-login.jpg" alt="Staff PIN login" loading="lazy"><figcaption>Staff PIN login</figcaption></figure><figure class="ph"><img src="shots/rt-jobs.jpg" alt="Job board by status" loading="lazy"><figcaption>Job board by status</figcaption></figure><figure class="ph"><img src="shots/rt-job.jpg" alt="Job details" loading="lazy"><figcaption>Job details</figcaption></figure><figure class="ph"><img src="shots/rt-reports.jpg" alt="Reports" loading="lazy"><figcaption>Reports</figcaption></figure></div><h3>Computer</h3><div class="gal wides"><figure class="pc"><div class="chrome"><i></i><i></i><i></i></div><img src="shots/rt-desktop.jpg" alt="Table view, dark theme" loading="lazy"><figcaption>Table view, dark theme</figcaption></figure><figure class="pc"><div class="chrome"><i></i><i></i><i></i></div><img src="shots/rt-desktop-light.jpg" alt="Table view, light theme" loading="lazy"><figcaption>Table view, light theme</figcaption></figure></div><div class="pf"><div><h4>Android app</h4><ul><li>Scan an IMEI with the camera</li><li>Call or WhatsApp the customer from the job</li><li>Move a job to the next status in one tap</li><li>Reaches the shop server from outside the shop</li></ul></div><div><h4>Web</h4><ul><li>Same job board in any browser on the shop network</li><li>PIN login with admin, technician and partner-shop roles</li><li>Partner shops see only their own jobs</li></ul></div><div><h4>Computer</h4><ul><li>Compact table of all jobs, with five themes</li><li>Admin edits IMEI right in the list</li><li>Products, supplier invoices and receiving stock</li><li>Label printing on a NIIMBOT printer</li><li>Commission and partner-shop statements as PDF</li></ul></div></div>
+<div class="acts"><a class="btn d" href="mailto:apihgadget@gmail.com?subject=Demo%20request%3A%20APIH%20Repair%20Tracker&amp;body=Hi%2C%20I%27d%20like%20a%20demo%20of%20APIH%20Repair%20Tracker.%0A%0AName%3A%0AWhat%20I%20would%20use%20it%20for%3A">Request a demo</a></div>
+</section>
+<section class="app2" id="pos" style="--ac:var(--lime)">
 <div class="hd"><div class="ico"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4M7 8h4M7 11h6"/></svg></div><div><h2>Inventory POS</h2><div class="for">Stock and selling for the shop counter</div></div></div>
-<div class="plats"><span class="st">In use</span><span>Web</span><span>Android tablet</span></div>
-<p>The shop's point of sale and stock system, running on the shop's own server, with a tablet app for the counter.</p>
-<ul>
-<li>Sell by barcode, with stock that updates as you sell</li>
-<li>Supplier purchases and invoices in one place</li>
-<li>Receipts printed on a network receipt printer</li>
-<li>Tablet keeps selling when the PC is off, and syncs later</li>
-<li>Repair pickup: enter a job number and its parts and labour go into the cart</li>
-</ul>
-<div class="mock" aria-hidden="true"><span class="k">CART · DEMO DATA</span>
-<div class="r"><span>Tempered glass ×2</span><span>RM 30.00</span></div>
-<div class="r"><span>USB-C cable 1m</span><span>RM 15.00</span></div>
-<div class="r"><b>Total</b><b class="lime">RM 45.00</b></div></div>
-<div class="acts"><a class="btn d" href="mailto:apihgadget@gmail.com?subject=Demo%20request%3A%20Inventory%20POS&amp;body=Hi%2C%20I%27d%20like%20a%20demo%20of%20the%20Inventory%20POS.%0A%0AName%3A%0AShop%3A">Request a demo</a></div>
-</article>
-
-<article class="app" style="--ac:var(--pk)">
+<div class="plats"><span class="st">In use</span><span>Computer</span><span>Android tablet</span></div>
+<p class="intro">The shop's point of sale and stock system, running on the shop's own server, with a tablet app for the counter.</p>
+<h3>Computer</h3><div class="gal wides"><figure class="pc"><div class="chrome"><i></i><i></i><i></i></div><img src="shots/pos-sale.jpg" alt="Point of sale with cart" loading="lazy"><figcaption>Point of sale with cart</figcaption></figure><figure class="pc"><div class="chrome"><i></i><i></i><i></i></div><img src="shots/pos-inventory.jpg" alt="Inventory" loading="lazy"><figcaption>Inventory</figcaption></figure><figure class="pc"><div class="chrome"><i></i><i></i><i></i></div><img src="shots/pos-overview.jpg" alt="Stock overview" loading="lazy"><figcaption>Stock overview</figcaption></figure></div><h3>Android tablet</h3><div class="gal wides"><figure class="pc"><div class="chrome"><i></i><i></i><i></i></div><img src="shots/pos-tablet.jpg" alt="Counter sale on a tablet" loading="lazy"><figcaption>Counter sale on a tablet</figcaption></figure></div><div class="pf"><div><h4>Computer</h4><ul><li>Sell by barcode, with stock that updates as you sell</li><li>Inventory with reorder levels, import and export</li><li>Supplier purchases, invoices and returns</li><li>Barcode labels, sales reports and shift reports</li><li>Repair pickup: enter a job number and its parts and labour go into the cart</li></ul></div><div><h4>Android tablet</h4><ul><li>The full counter screen on a tablet</li><li>Keeps selling when the PC is off, and syncs later</li><li>Receipts on a network receipt printer</li></ul></div></div>
+<div class="acts"><a class="btn d" href="mailto:apihgadget@gmail.com?subject=Demo%20request%3A%20Inventory%20POS&amp;body=Hi%2C%20I%27d%20like%20a%20demo%20of%20Inventory%20POS.%0A%0AName%3A%0AWhat%20I%20would%20use%20it%20for%3A">Request a demo</a></div>
+</section>
+<section class="app2" id="agmart" style="--ac:var(--pk)">
 <div class="hd"><div class="ico"><svg viewBox="0 0 24 24"><path d="M4 9l1.5-5h13L20 9M4 9h16v11H4zM4 9c0 1.7 1.3 3 3 3s3-1.3 3-3c0 1.7 1.3 3 3 3s3-1.3 3-3c0 1.7 1.3 3 3 3s3-1.3 3-3M10 20v-5h4v5"/></svg></div><div><h2>AgMart</h2><div class="for">Online shop catalog</div></div></div>
 <div class="plats"><span class="st">In development</span><span>Web</span><span>Android</span></div>
-<p>A shop website and app whose product catalog comes straight from the shop's POS stock, so customers see what is actually on the shelf.</p>
-<ul>
-<li>Product catalog fed from the Inventory POS</li>
-<li>Web catalog plus an app version</li>
-</ul>
-<div class="mock" aria-hidden="true"><span class="k">CATALOG · DEMO DATA</span>
-<div class="r"><span>Power bank 10,000 mAh</span><span class="lime">In stock</span></div>
-<div class="r"><span>Wireless earbuds</span><span class="amb">2 left</span></div></div>
-<div class="acts"><a class="btn d" href="mailto:apihgadget@gmail.com?subject=Demo%20request%3A%20AgMart&amp;body=Hi%2C%20I%27d%20like%20to%20know%20more%20about%20AgMart.%0A%0AName%3A">Ask about it</a></div>
-</article>
-
+<p class="intro">A shop website and app whose product catalog comes straight from the shop's POS stock, so customers see what is actually on the shelf.</p>
+<p class="soon">Previews coming when the first version is ready.</p><div class="pf"><div><h4>Web</h4><ul><li>Product catalog fed from the Inventory POS</li></ul></div><div><h4>Android</h4><ul><li>App version of the catalog</li></ul></div></div>
+<div class="acts"><a class="btn d" href="mailto:apihgadget@gmail.com?subject=Demo%20request%3A%20AgMart&amp;body=Hi%2C%20I%27d%20like%20a%20demo%20of%20AgMart.%0A%0AName%3A%0AWhat%20I%20would%20use%20it%20for%3A">Ask about it</a></div>
 </section>
+</div>
 
 <section id="demo">
 <h2 class="display" style="margin:10px 0 12px">How to get a demo</h2>
@@ -132,6 +109,6 @@ body{font-family:'Rajdhani',system-ui,sans-serif;font-size:18px}
 </div>
 </section>
 
-<p class="note">Screens on this page use made-up example data. Apps are not available for public download.</p>
+<p class="note">Screenshots are from the real apps, filled with made-up example data. Apps are not available for public download.</p>
 <footer>© Apih Gadget · <a href="cyber-ledger.html">Cyber Ledger</a> · <a href="privacy.html">Privacy policy</a> · <a href="mailto:apihgadget@gmail.com">apihgadget@gmail.com</a></footer>
 </div></body></html>
