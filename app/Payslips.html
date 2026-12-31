@@ -300,7 +300,7 @@ window.I18N_MS={"Cancel":"Batal","Save":"Simpan","Saved":"Disimpan","Done":"Siap
    that every screen reads and writes. Nothing leaves the phone. */
 (function () {
   var VERSION = 25;
-  var APP_VERSION = '1.31.0', APP_BUILD = '63';
+  var APP_VERSION = '1.31.1', APP_BUILD = '64';
   var USERS_KEY = 'cyberledger:users', SESSION_KEY = 'cyberledger:session', LEGACY_KEY = 'cyberledger:db';
 
   /* ---------- SHA-256 (for PINs; WebView file pages have no crypto.subtle) ---------- */
@@ -792,6 +792,7 @@ window.I18N_MS={"Cancel":"Batal","Save":"Simpan","Saved":"Disimpan","Done":"Siap
   }
   runAutoPay();
   runKwspCredit();
+  try { psAutoDrafts(); } catch (e) { /* */ }
   persist();
   var listeners = [];
   function changed() {
@@ -801,7 +802,7 @@ window.I18N_MS={"Cancel":"Batal","Save":"Simpan","Saved":"Disimpan","Done":"Siap
     if (typeof Crew !== 'undefined' && Crew) Crew.schedule();
     for (var i = 0; i < listeners.length; i++) { try { listeners[i](); } catch (e) { console.error(e); } }
   }
-  function update(fn) { if (db.backup) db.backup.changedAt = new Date().toISOString(); fn(db); runAutoPay(); runKwspCredit(); try { contractTick(); } catch (e) { /* */ } changed(); try { navCss(); } catch (e) { /* */ } }
+  function update(fn) { if (db.backup) db.backup.changedAt = new Date().toISOString(); fn(db); runAutoPay(); runKwspCredit(); try { contractTick(); } catch (e) { /* */ } try { psAutoDrafts(); } catch (e) { /* */ } changed(); try { navCss(); } catch (e) { /* */ } }
   function log(text, amt) {
     db.log.unshift({ t: new Date().toISOString(), text: text, amt: amt === undefined ? null : r2(amt) });
     if (db.log.length > 300) db.log.length = 300;
@@ -6741,7 +6742,7 @@ window.I18N_MS={"Cancel":"Batal","Save":"Simpan","Saved":"Disimpan","Done":"Siap
         var t;
         update(function () {
           var P = psBook(), x = sl || { id: uid('slip'), who: who, src: 'manual' };
-          x.ym = v.ym; x.payDate = v.payDate || lastDay(v.ym); x.lines = lines; x.edited = new Date().toISOString();
+          if (x.src === 'auto') { x.src = 'manual'; x.id = uid('slip'); } x.ym = v.ym; x.payDate = v.payDate || lastDay(v.ym); x.lines = lines; x.edited = new Date().toISOString();
           if (!sl) P.slips.push(x);
           t = x;
           log('Payslip ' + ymLong(v.ym) + ' · ' + psName(who), 0);
@@ -6802,11 +6803,41 @@ window.I18N_MS={"Cancel":"Batal","Save":"Simpan","Saved":"Disimpan","Done":"Siap
       if (c.socEmp) lines.push({ k: 'socso', side: 'ded', label: 'SOCSO', amt: c.socEmp });
       if (c.eis) lines.push({ k: 'sip', side: 'ded', label: 'SOCSO SIP', amt: c.eis });
       var x = P.slips.filter(function (q) { return q.who === s.id && q.ym === ymv; })[0];
-      if (x && x.src !== 'payroll') return; // keep a slip typed or imported by hand
+      if (x && x.src !== 'payroll' && x.src !== 'auto') return; // keep a slip typed or imported by hand
       if (!x) { x = { id: uid('slip'), who: s.id, ym: ymv, src: 'payroll' }; P.slips.push(x); }
+      x.src = 'payroll';
       x.payDate = x.payDate || lastDay(ymv); x.lines = lines;
     });
     return ymv;
+  }
+  /* Draft payslips: every crew member gets this month's payslip (and last month's, if it was never made) as soon as the month starts.
+     It follows Crew Payroll (commission, advance, absent days, KWSP) until Generate payslips makes it final. Same id on every device. */
+  function psAutoDrafts() {
+    var CR = db.crew; if (!CR || !(CR.staff || []).length || CR.myRole === 'boss') return false;
+    var P = psBook(), d = now(), cur = ym(d), prev = ym(new Date(d.getFullYear(), d.getMonth() - 1, 1)), changedAny = false;
+    [prev, cur].forEach(function (ymv) {
+      var code = 'BLN' + (+ymv.slice(5, 7)), first = ymv + '-01', last = lastDay(ymv);
+      CR.staff.forEach(function (st) {
+        var q = byId(P.people, st.id) || {};
+        if ((q.start && q.start > last) || (q.end && q.end < first) || !(st.base > 0)) return;
+        var x = P.slips.filter(function (z) { return z.who === st.id && z.ym === ymv; })[0];
+        if (x && x.src !== 'auto') return;
+        if (!x && ymv === prev && !P.slips.some(function (z) { return z.who === st.id && z.ym < prev; })) return; // new staff: no catch-up slip
+        var comm = ((CR.comm || {})[code] || {})[st.id] || 0, days = ((CR.leave || {})[code] || {})[st.id] || 0, adv0 = ((CR.adv || {})[code] || {})[st.id] || 0;
+        var c = calcPay(st.base, comm, days, !staffStatOn(st), st), adv = Math.min(adv0, Math.max(0, c.net));
+        var lines = [{ k: 'basic', side: 'earn', label: 'Basic Salary', amt: st.base }];
+        if (comm) lines.push({ k: 'comm', side: 'earn', label: 'Commission', amt: comm });
+        if (c.leaveDed) lines.push({ k: 'leave', side: 'ded', label: 'Absent / Halfday', amt: c.leaveDed, desc: days + ' day(s)' });
+        if (adv) lines.push({ k: 'adv', side: 'ded', label: 'Advance', amt: adv });
+        if (c.epfEmp) lines.push({ k: 'epf', side: 'ded', label: 'KWSP / EPF', amt: c.epfEmp });
+        if (c.socEmp) lines.push({ k: 'socso', side: 'ded', label: 'SOCSO', amt: c.socEmp });
+        if (c.eis) lines.push({ k: 'sip', side: 'ded', label: 'SOCSO SIP', amt: c.eis });
+        if (x && JSON.stringify(x.lines) === JSON.stringify(lines)) return;
+        if (!x) { x = { id: 'auto-' + st.id + '-' + ymv, who: st.id, ym: ymv, src: 'auto', payDate: last }; P.slips.push(x); }
+        x.lines = lines; changedAny = true;
+      });
+    });
+    return changedAny;
   }
   /* What goes online with a person's pay: their last 6 payslips, with IC and account digits hidden. */
   function psDocs(who) {
@@ -7079,7 +7110,7 @@ class Component extends DCLogic {
       emptyText: canEdit ? 'No payslips for ' + cur.name + ' yet. Tap New payslip, or Generate payslips in Crew Payroll.' : 'No payslips yet. They appear here when the company sends them.',
       hasSlip: !!sl,
       m: m || {},
-      monthLabel: sl ? S.ymLong(sl.ym) : '',
+      monthLabel: sl ? S.ymLong(sl.ym) + (sl.src === 'auto' ? ' · draft' : '') : '',
       older: go(idx + 1), newer: go(idx - 1),
       olderFg: idx + 1 < slips.length ? '#E6F1FF' : '#2A3C5C', newerFg: idx > 0 ? '#E6F1FF' : '#2A3C5C',
       pickMonth: () => S.UI.actions('PAYSLIPS · ' + cur.name.toUpperCase(), slips.length + ' months', slips.slice(0, 60).map((x, i) => ({ label: S.ymLong(x.ym), sub: 'Net ' + fmt(S.psTotals(x).net), fn: () => this.setState({ i: i }) }))),
@@ -7087,7 +7118,7 @@ class Component extends DCLogic {
       sendPdf: () => sl && S.Flow.payslipShare(sl),
       canEditSlip: canEdit && sl && !sl.synced,
       editSlip: () => S.Flow.payslipEdit(cur.id, sl, done),
-      srcText: !sl ? '' : sl.synced ? 'Sent by the company through the Staff Hub.' : sl.src === 'nliz' ? 'Imported from the NLiz Empire payslip records.' : sl.src === 'import' ? 'Imported from the SLIP GAJI spreadsheet.' : sl.src === 'payroll' ? 'Saved from the Crew Payroll pay run.' : 'Typed in by hand.'
+      srcText: !sl ? '' : sl.synced ? 'Sent by the company through the Staff Hub.' : sl.src === 'nliz' ? 'Imported from the NLiz Empire payslip records.' : sl.src === 'import' ? 'Imported from the SLIP GAJI spreadsheet.' : sl.src === 'payroll' ? 'Saved from the Crew Payroll pay run.' : sl.src === 'auto' ? 'Draft for this month, made automatically. It follows Crew Payroll (commission, advance, absent days) until you tap Generate payslips there.' : 'Typed in by hand.'
     };
   }
 }
