@@ -300,7 +300,7 @@ window.I18N_MS={"Cancel":"Batal","Save":"Simpan","Saved":"Disimpan","Done":"Siap
    that every screen reads and writes. Nothing leaves the phone. */
 (function () {
   var VERSION = 25;
-  var APP_VERSION = '1.31.1', APP_BUILD = '64';
+  var APP_VERSION = '1.31.2', APP_BUILD = '65';
   var USERS_KEY = 'cyberledger:users', SESSION_KEY = 'cyberledger:session', LEGACY_KEY = 'cyberledger:db';
 
   /* ---------- SHA-256 (for PINs; WebView file pages have no crypto.subtle) ---------- */
@@ -5687,8 +5687,9 @@ window.I18N_MS={"Cancel":"Batal","Save":"Simpan","Saved":"Disimpan","Done":"Siap
     return { days: list, t: t };
   }
   function attMonths(id) {
-    var A = attBook(), set = {}, cur = ym();
-    set[cur] = 1;
+    var A = attBook(), set = {}, cur = ym(), d0 = now();
+    /* the last 12 months are always there to fill in by hand, plus any month with records */
+    for (var i = 0; i < 12; i++) set[ym(new Date(d0.getFullYear(), d0.getMonth() - i, 1))] = 1;
     (id ? [id] : Object.keys(A.days)).forEach(function (k) { Object.keys(A.days[k] || {}).forEach(function (d) { set[d.slice(0, 7)] = 1; }); });
     return Object.keys(set).sort();
   }
@@ -5817,6 +5818,30 @@ window.I18N_MS={"Cancel":"Batal","Save":"Simpan","Saved":"Disimpan","Done":"Siap
           }
         });
         toast(n + (n === 1 ? ' day' : ' days') + ' marked ' + ATT_ST[v.st].label.toLowerCase());
+      }
+    });
+  };
+  /* Fill a month by hand quickly: every workday with no record gets the normal hours; then change only the days that were different. */
+  Flow.attFill = function (id, ymv) {
+    var y = +ymv.slice(0, 4), m = +ymv.slice(5, 7), n = new Date(y, m, 0).getDate(), today = ymd(new Date());
+    form({
+      title: 'FILL ' + ymLong(ymv).toUpperCase(), sub: 'Workdays with no record get the normal work hours. Rest days are skipped and days already filled are not changed. A thumbprint import for this month replaces these days. Then tap any day that was different (late, absent, MC).',
+      fields: [{ key: 'all', label: 'For all staff', type: 'checkbox', value: false }],
+      submit: 'Fill',
+      onSubmit: function (v) {
+        var ids = v.all ? (db.crew.staff || []).map(function (s) { return s.id; }) : [id], cnt = 0;
+        update(function () {
+          var A = attBook();
+          ids.forEach(function (sid) {
+            var sc = attSched(sid), q = byId(psBook().people, sid) || {}; A.days[sid] = A.days[sid] || {};
+            for (var i = 1; i <= n; i++) {
+              var k = ymv + '-' + ('0' + i).slice(-2), wd = new Date(k + 'T00:00:00').getDay();
+              if (k > today || A.days[sid][k] || sc.off.indexOf(wd) >= 0 || (q.start && k < q.start) || (q.end && k > q.end)) continue;
+              A.days[sid][k] = { in: sc.in, out: sc.out, st: '', note: '', src: 'fill' }; cnt++;
+            }
+          });
+        });
+        toast(cnt + (cnt === 1 ? ' day' : ' days') + ' filled · tap a day to change it');
       }
     });
   };
@@ -6959,7 +6984,7 @@ window.I18N_MS={"Cancel":"Batal","Save":"Simpan","Saved":"Disimpan","Done":"Siap
 <sc-for list="{{tiles}}" as="t" hint-placeholder-count="6">
 <div style="padding: 8px 10px; border-radius: 12px; border: 1px solid #1C2B45; background: #0A1120; display: flex; flex-direction: column; min-width: 0">
 <span style="color: #93A7C6; font-size: 12px; font-weight: 600">{{t.k}}</span>
-<span style="font-family: 'Orbitron', sans-serif; font-weight: 700; font-size: 17px; color: {{t.c}}">{{t.v}}</span>
+<span style="font-family: 'Rajdhani', sans-serif; font-weight: 700; font-size: 24px; line-height: 1.1; color: {{t.c}}">{{t.v}}</span>
 <span style="color: #5B6B82; font-size: 12px">{{t.s}}</span>
 </div>
 </sc-for>
@@ -6967,6 +6992,7 @@ window.I18N_MS={"Cancel":"Batal","Save":"Simpan","Saved":"Disimpan","Done":"Siap
 <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px">
 <button onClick="{{addLeave}}" style="min-height: 44px; padding: 0 12px; border-radius: 12px; font-family: 'Rajdhani', sans-serif; font-weight: 700; font-size: 15px; border: 1px solid #2A3C5C; background: transparent; color: #E6F1FF">+ Leave or holiday</button>
 <button onClick="{{workHours}}" style="min-height: 44px; padding: 0 12px; border-radius: 12px; font-family: 'Rajdhani', sans-serif; font-weight: 700; font-size: 15px; border: 1px solid #2A3C5C; background: transparent; color: #E6F1FF">Work hours</button>
+<button onClick="{{fillMonth}}" style="grid-column: 1 / -1; min-height: 44px; padding: 0 12px; border-radius: 12px; font-family: 'Rajdhani', sans-serif; font-weight: 700; font-size: 15px; border: 1px solid #B6FF3B; background: rgba(182,255,59,0.08); color: #B6FF3B">{{fillLabel}}</button>
 <button onClick="{{toPayroll}}" style="min-height: 44px; padding: 0 12px; border-radius: 12px; font-family: 'Rajdhani', sans-serif; font-weight: 700; font-size: 15px; border: 1px solid #B79CFF; background: rgba(183,156,255,0.10); color: #B79CFF">{{payrollLabel}}</button>
 <button onClick="{{shareMonth}}" style="min-height: 44px; padding: 0 12px; border-radius: 12px; font-family: 'Rajdhani', sans-serif; font-weight: 700; font-size: 15px; border: 1px solid #25D366; background: rgba(37,211,102,0.10); color: #25D366">Send to staff</button>
 </div>
@@ -7074,6 +7100,8 @@ class Component extends DCLogic {
       pickMonth: () => S.UI.actions('ATTENDANCE MONTH', cur.name, months.slice().reverse().map((m) => { const x = S.attMonth(cur.id, m).t; return { label: S.ymLong(m), sub: x.recorded ? x.present + ' present · ' + x.late + ' late · ' + x.absent + ' absent' : 'No records', fn: () => this.setState({ m: m }) }; })),
       tiles: tiles,
       addLeave: () => S.Flow.attLeave(cur.id),
+      fillMonth: () => S.Flow.attFill(cur.id, ymv),
+      fillLabel: 'Fill ' + S.ymLong(ymv) + ' with normal hours',
       workHours: () => S.UI.actions('WORK HOURS', 'Late, early and overtime are worked out from these.', [
         { label: 'Hours for ' + cur.name, sub: sc.own ? sc.in + '–' + sc.out + ' · own hours' : 'Now using the shop hours', fn: () => S.Flow.attHours(cur.id) },
         { label: 'Shop hours for everyone', sub: A.def.in + '–' + A.def.out + ' · late after ' + A.def.grace + ' min', fn: () => S.Flow.attHours(null) }
@@ -7082,7 +7110,7 @@ class Component extends DCLogic {
       payrollLabel: 'Use in payroll' + (t.payDays ? ' · ' + t.payDays + 'd' : ''),
       shareMonth: () => S.attShare(cur.id, ymv),
       noRecords: !t.recorded,
-      emptyText: 'No attendance for ' + S.ymLong(ymv) + ' yet. Tap Import to load the thumbprint machine file (.xlsx or CSV), or tap a day to type the times.',
+      emptyText: 'No attendance for ' + S.ymLong(ymv) + ' yet. Tap Import to load the thumbprint machine file (.xlsx or CSV), or tap Fill to put normal hours on every workday and then change the days that were different, or tap a day to type the times.',
       days: days,
       footText: 'Tap a day to change it. A workday with no punch counts as absent once the records cover it. Days you change are kept when you import again.',
       hasTeam: staff.length > 1,
