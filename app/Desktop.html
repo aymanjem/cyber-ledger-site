@@ -301,7 +301,7 @@ window.I18N_MS={"Cancel":"Batal","Save":"Simpan","Saved":"Disimpan","Done":"Siap
    that every screen reads and writes. Nothing leaves the phone. */
 (function () {
   var VERSION = 25;
-  var APP_VERSION = '1.31.2', APP_BUILD = '65';
+  var APP_VERSION = '1.31.3', APP_BUILD = '66';
   var USERS_KEY = 'cyberledger:users', SESSION_KEY = 'cyberledger:session', LEGACY_KEY = 'cyberledger:db';
 
   /* ---------- SHA-256 (for PINs; WebView file pages have no crypto.subtle) ---------- */
@@ -793,6 +793,7 @@ window.I18N_MS={"Cancel":"Batal","Save":"Simpan","Saved":"Disimpan","Done":"Siap
   }
   runAutoPay();
   runKwspCredit();
+  try { companyAutoMonth(); } catch (e) { /* */ }
   try { psAutoDrafts(); } catch (e) { /* */ }
   persist();
   var listeners = [];
@@ -803,7 +804,7 @@ window.I18N_MS={"Cancel":"Batal","Save":"Simpan","Saved":"Disimpan","Done":"Siap
     if (typeof Crew !== 'undefined' && Crew) Crew.schedule();
     for (var i = 0; i < listeners.length; i++) { try { listeners[i](); } catch (e) { console.error(e); } }
   }
-  function update(fn) { if (db.backup) db.backup.changedAt = new Date().toISOString(); fn(db); runAutoPay(); runKwspCredit(); try { contractTick(); } catch (e) { /* */ } try { psAutoDrafts(); } catch (e) { /* */ } changed(); try { navCss(); } catch (e) { /* */ } }
+  function update(fn) { if (db.backup) db.backup.changedAt = new Date().toISOString(); fn(db); runAutoPay(); runKwspCredit(); try { contractTick(); } catch (e) { /* */ } try { companyAutoMonth(); } catch (e) { /* */ } try { psAutoDrafts(); } catch (e) { /* */ } changed(); try { navCss(); } catch (e) { /* */ } }
   function log(text, amt) {
     db.log.unshift({ t: new Date().toISOString(), text: text, amt: amt === undefined ? null : r2(amt) });
     if (db.log.length > 300) db.log.length = 300;
@@ -878,8 +879,31 @@ window.I18N_MS={"Cancel":"Batal","Save":"Simpan","Saved":"Disimpan","Done":"Siap
   function curYm() { return ym(); }
   function companyIdx() {
     var code = 'BLN' + (now().getMonth() + 1);
-    var i = db.company.months.indexOf(code);
+    var i = db.company.months.lastIndexOf(code);
     return i >= 0 ? i : db.company.months.length - 1;
+  }
+  /* ---------- starting the next company month ---------- */
+  function companyNextCode() { var M = db.company.months, last = M[M.length - 1] || ('BLN' + now().getMonth()); var n = parseInt(String(last).replace(/\D/g, ''), 10) || 0; return 'BLN' + (n % 12 + 1); }
+  /* mode 'all': every bill gets last month's amount. 'fixed': only amounts that were the same the last 3 months; bills that change are left empty to type in. */
+  function companyAddMonth(mode) {
+    var C = db.company, code = companyNextCode(), li = C.months.length - 1;
+    C.months.push(code);
+    C.rows.forEach(function (r) {
+      var prev = null; for (var k = li; k >= 0 && prev === null; k--) if (r.amt[k] !== null && r.amt[k] !== undefined) prev = r.amt[k];
+      var same = li >= 2 && r.amt[li] === r.amt[li - 1] && r.amt[li - 1] === r.amt[li - 2];
+      while (r.amt.length < li + 1) r.amt.push(null);
+      r.amt.push(mode === 'fixed' && !same ? null : prev);
+      r.st = (r.st || '').padEnd(li + 1, 'u') + 'u';
+    });
+    if (C.done) delete C.done[code];
+    return code;
+  }
+  /* When a new calendar month starts and the last month in the list is last month, the new month is added with last month's amounts. */
+  function companyAutoMonth() {
+    var C = db.company; if (!C || !C.months || !C.months.length || !C.rows) return false;
+    var want = 'BLN' + (now().getMonth() + 1), prev = 'BLN' + (now().getMonth() === 0 ? 12 : now().getMonth());
+    if (C.months[C.months.length - 1] !== prev || C.noAuto === want) return false;
+    companyAddMonth('all'); log('Started company month ' + want + ' with last month\'s amounts'); return true;
   }
   function houseMonth() { return db.house.months[db.house.months.length - 1]; }
   /* Bills received in a month are paid the month after: in December we pay the BLN11 bills.
@@ -5619,6 +5643,24 @@ window.I18N_MS={"Cancel":"Batal","Save":"Simpan","Saved":"Disimpan","Done":"Siap
     });
   };
 
+  Flow.companyNewMonth = function (done) {
+    var code = companyNextCode(), last = db.company.months[db.company.months.length - 1];
+    var total = 0, fixedT = 0, li = db.company.months.length - 1;
+    db.company.rows.forEach(function (r) { var a = r.amt[li]; if (a !== null && a !== undefined) { total += a; if (li >= 2 && a === r.amt[li - 1] && a === r.amt[li - 2]) fixedT += a; } });
+    actions('START ' + code + ' (' + MN[(parseInt(code.replace(/\D/g, ''), 10) || 1) - 1] + ')', 'All bills start unpaid. You can change any amount with the pencil.', [
+      { label: 'Copy all amounts from ' + last, sub: 'Estimate ' + fmt(total) + ' · change the bills that come out different', fn: function () { update(function () { companyAddMonth('all'); log('Started company month ' + code); }); toast(code + ' started · ' + fmt(total)); if (done) done(code); } },
+      { label: 'Copy only fixed amounts', sub: 'Loans, rent and other bills that were the same the last 3 months (' + fmt(fixedT) + '). Bills that change are left empty to type in.', fn: function () { update(function () { companyAddMonth('fixed'); log('Started company month ' + code); }); toast(code + ' started'); if (done) done(code); } },
+      { label: 'Remove ' + last + ' instead', sub: 'If it was started by mistake and nothing in it is paid', danger: true, fn: function () { Flow.companyUndoMonth(done); } }
+    ]);
+  };
+  Flow.companyUndoMonth = function (done) {
+    var C = db.company, li = C.months.length - 1, code = C.months[li];
+    if (C.rows.some(function (r) { return (r.st || '')[li] === 'p'; })) { toast('Some ' + code + ' bills are already paid. Mark them unpaid first.'); return; }
+    confirm('Remove ' + code + '?', 'Takes ' + code + ' off the Company months. Nothing in it is paid yet.', 'Remove', function () {
+      update(function () { C.months.pop(); C.rows.forEach(function (r) { r.amt.length = Math.min(r.amt.length, li); r.st = (r.st || '').slice(0, li); }); if (C.done) delete C.done[code]; C.noAuto = code; });
+      toast(code + ' removed'); if (done) done();
+    });
+  };
   /* ---------- staff profiles and attendance ---------- */
   /* db.att = { def: { in, out, grace, off: [weekday...] }, sched: { staffId: same }, days: { staffId: { 'YYYY-MM-DD': { in, out, st, note, src } } },
        map: { machineKey: staffId }, last: { at, file, people, days } }
@@ -6899,7 +6941,7 @@ window.I18N_MS={"Cancel":"Batal","Save":"Simpan","Saved":"Disimpan","Done":"Siap
     epfDeduction: epfDeduction, tnbLinkText: tnbLinkText, latestText: latestText, UTIL: UTIL, dateLabel: dateLabel, fundsError: fundsError, fromName: fromName, nextYm: nextYm, slipTotals: slipTotals, viewSlip: viewSlip, walletInfo: walletInfo, kwspTotal: kwspTotal, kwspProject: kwspProject, ageOn: ageOn, parseDay: parseDay, staffStat: staffStat, statSummary: statSummary, calcPay: calcPay, monthExtra: monthExtra, salaryNet: salaryNet, masterPoints: masterPoints, totals: totals, xp: xp,
     themeAttr: themeAttr, themeText: themeText, theme: function () { return activeTheme(); }, logo: logo, pickImage: pickImage,
     version: APP_VERSION, build: APP_BUILD, jobsList: function () { return jobsList(); }, jobInfo: jobInfo, jobsSummary: jobsSummary, biz: function () { return biz(); }, feat: feat, FEATURES: FEATURES, TYPES: TYPES, needType: needType, setTypes: setTypes, incomeMonth: incomeMonth, Updates: Updates, Pals: Pals, Crew: Crew, Sync: Sync, friendsList: function () { return friendsList(); }, loanLeft: loanLeft, Cloud: Cloud, openPalette: function () { openPalette(); }, bioReady: bioReady, Hub: Hub, reminderHidden: reminderHidden, coinInfo: coinInfo, coinDay: coinDay, EXP_CATS: EXP_CATS, defAcc: defAcc, payAcc: payAcc, Auth: Auth, native: nativeCall, googleReady: googleReady, googleLoginReady: googleLoginReady, googleLogin: googleLogin, parseBackup: parseBackup, whenText: whenText, pickFile: pickFile, setupSteps: setupSteps, setupProgress: setupProgress, page: PAGE, ext: EXT,
-    houseOwed: houseOwed, contractInfo: contractInfo, houseOwnable: houseOwnable, planUnpaid: planUnpaid, houseShare: houseShare, houseActive: houseActive, houseSetShares: houseSetShares, houseBoard: houseBoard, setFeature: setFeature, isLinked: function (n) { return !!(db.friendLinks || {})[fkey(n)]; }, maintSplit: maintSplit, maintEnsure: maintEnsure, maintLeft: maintLeft, staffStatOn: staffStatOn, staffIc: staffIc, ymd: ymd, attBook: attBook, attSched: attSched, attDay: attDay, attMonth: attMonth, attMonths: attMonths, attUntil: attUntil, ATT_ST: ATT_ST, attDur: durStr, attShare: attShare, attTest: attTest, staffName: staffName, WD: WD, psBook: psBook, psBranches: psBranches, psBranchOf: psBranchOf, psYear: psYear, psPeople: psPeople, psSlips: psSlips, psTotals: psTotals, psModel: psModel, psName: psName, psFromPayroll: psFromPayroll, payslipPdf: payslipPdf, codeYm: codeYm, ymLong: ymLong, psNum: num, psCompany: psCompany,
+    houseOwed: houseOwed, contractInfo: contractInfo, houseOwnable: houseOwnable, planUnpaid: planUnpaid, houseShare: houseShare, houseActive: houseActive, houseSetShares: houseSetShares, houseBoard: houseBoard, setFeature: setFeature, isLinked: function (n) { return !!(db.friendLinks || {})[fkey(n)]; }, maintSplit: maintSplit, maintEnsure: maintEnsure, maintLeft: maintLeft, staffStatOn: staffStatOn, staffIc: staffIc, ymd: ymd, attBook: attBook, attSched: attSched, attDay: attDay, attMonth: attMonth, attMonths: attMonths, attUntil: attUntil, ATT_ST: ATT_ST, attDur: durStr, attShare: attShare, attTest: attTest, staffName: staffName, WD: WD, companyNextCode: companyNextCode, psBook: psBook, psBranches: psBranches, psBranchOf: psBranchOf, psYear: psYear, psPeople: psPeople, psSlips: psSlips, psTotals: psTotals, psModel: psModel, psName: psName, psFromPayroll: psFromPayroll, payslipPdf: payslipPdf, codeYm: codeYm, ymLong: ymLong, psNum: num, psCompany: psCompany,
     A: A, Flow: Flow, UI: { form: form, actions: actions, confirm: confirm, toast: toast, sheet: sheet, busy: busy, hideBusy: hideBusy }, share: share, wa: wa, copy: copy, coAcct: coAcct
   };
   window.Store = Store;
